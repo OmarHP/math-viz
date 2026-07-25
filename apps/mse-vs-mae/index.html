@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Fit ŷ = mx + b to four collinear points by stochastic gradient descent (one point per step) — once with squared error, once with absolute error — and compare the fitted lines step by step.">
+  <title>Fitting a Line: MSE vs MAE · Math & AI Visualizations</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%234f46e5'/%3E%3Cpath d='M7 23 L13 15 L18 19 L25 8' stroke='white' stroke-width='2.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="../../shared/style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"
+          integrity="sha384-cCVCZkAjYNxaYKbM8lsArLznDF/SvMFr1jcZrvOpSTCa0W40ZAdLzHCEulnUa5i7"
+          crossorigin="anonymous"></script>
+  <style>
+    /* App-specific series colors — shared/style.css stays app-agnostic. */
+    .pill.mse { --pill-color: #4f46e5; }
+    .pill.mae { --pill-color: #ea580c; }
+
+    /* This app puts its step slider inline under the plots instead of in
+       the shared fixed bottom bar, so reclaim the clearance margin. */
+    .app-layout { margin-bottom: 1.25rem; }
+
+    .step-inline {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      padding: 0.75rem 1.2rem;
+      margin-bottom: 0.75rem;
+    }
+    .step-inline .step-label {
+      font-size: 0.88rem;
+      color: var(--muted);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .step-inline input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
+
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+      font-variant-numeric: tabular-nums;
+      text-align: center;
+    }
+    .data-table th, .data-table td {
+      border: 1px solid var(--line);
+      padding: 0.2rem 0.4rem;
+    }
+    .data-table th { color: var(--muted); font-weight: 600; }
+
+    .panel h2 ~ h2 { margin-top: 1.5rem; }
+
+    .reset-btn {
+      width: 100%;
+      margin-top: 1.1rem;
+      padding: 0.5rem 0.85rem;
+      font: inherit;
+      font-size: 0.88rem;
+      font-weight: 550;
+      color: var(--accent);
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      box-shadow: var(--shadow-sm);
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .reset-btn:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .reset-btn:focus-visible { outline: none; box-shadow: var(--ring); }
+
+    /* On small screens the layout is single-column; a sticky panel just
+       gets in the way of scrolling down to the plots. */
+    @media (max-width: 850px) {
+      .panel { position: static; }
+    }
+  </style>
+</head>
+<body>
+
+  <header class="app-header">
+    <a class="back" href="../../index.html">&larr; All visualizations</a>
+    <h1>Fitting a Line: MSE vs MAE</h1>
+    <p class="subtitle">
+      Fit ŷ = mx + b to the points (1,3), (2,5), (3,7), (4,9) by stochastic
+      gradient descent (one point per step, cycling through the four in order);
+      the exact solution is m = 2, b = 1. Same starting point, same learning
+      rate, same number of steps: the only difference between the two runs is
+      the loss function.
+    </p>
+  </header>
+
+  <div class="app-layout">
+
+    <!-- ======================= Side panel ======================= -->
+    <aside class="panel">
+      <h2>Parameters</h2>
+
+      <div class="control">
+        <label for="m0">Initial m <span class="val" id="m0Val"></span></label>
+        <input type="range" id="m0" min="-5" max="5" step="0.1" value="1">
+      </div>
+
+      <div class="control">
+        <label for="b0">Initial b <span class="val" id="b0Val"></span></label>
+        <input type="range" id="b0" min="-5" max="5" step="0.1" value="0">
+      </div>
+
+      <div class="control">
+        <label for="lr">Learning rate &eta; <span class="val" id="lrVal"></span></label>
+        <input type="range" id="lr" min="0.001" max="0.5" step="0.001" value="0.1">
+      </div>
+
+      <div class="control">
+        <label for="epochs">Steps <span class="val" id="epochsVal"></span></label>
+        <input type="range" id="epochs" min="1" max="200" step="1" value="7">
+      </div>
+
+      <button type="button" class="reset-btn" id="reset">Reset to defaults</button>
+
+      <h2>Data</h2>
+      <table class="data-table">
+        <thead>
+          <tr><th>x</th><th>y</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>1</td><td>3</td></tr>
+          <tr><td>2</td><td>5</td></tr>
+          <tr><td>3</td><td>7</td></tr>
+          <tr><td>4</td><td>9</td></tr>
+        </tbody>
+      </table>
+    </aside>
+
+    <!-- ========================= Plots ========================== -->
+    <main class="plots">
+
+      <div class="plot-row">
+        <div class="plot-card"><div id="fitMse" class="plot"></div></div>
+        <div class="plot-card"><div id="fitMae" class="plot"></div></div>
+      </div>
+
+      <div class="plot-card step-inline">
+        <span class="step-label">Step <b id="stepVal">0</b> / <span id="stepMax">7</span></span>
+        <input type="range" id="step" min="0" max="7" step="1" value="0">
+      </div>
+
+      <div class="readout">
+        <span class="pill mse" id="readMse"></span>
+        <span class="pill mae" id="readMae"></span>
+      </div>
+
+      <details class="about">
+        <summary>About the math</summary>
+
+        <h3>Where this comes from</h3>
+        <p>Exercises 3.18 and 3.24 of chapter 2 (Backpropagation) of
+        <a href="https://www.welchlabs.com/store/illustrated-guide-to-ai"
+           target="_blank" rel="noopener noreferrer"><em>The Illustrated Guide
+        to AI</em></a> by Welch Labs: fit a line to four collinear points with
+        stochastic gradient descent, first using the squared-error loss, then
+        the absolute-error loss, and compare the dynamics.</p>
+
+        <h3>Model and data</h3>
+        <p>ŷ = mx + b, trained on (1,3), (2,5), (3,7), (4,9), which lie exactly
+        on y = 2x + 1. Both runs converge toward the exact optimum
+        (m, b) = (2, 1).</p>
+
+        <h3>Update rule</h3>
+        <p>Stochastic gradient descent: each step uses a <em>single</em>
+        point, cycling through the four in order. With residual
+        r = ŷ − y on that point, the per-step gradients are:</p>
+        <ul>
+          <li><b>MSE</b> — L = (ŷ − y)² on the current point:
+            ∂L/∂m = 2rx, &nbsp; ∂L/∂b = 2r.
+            The gradient shrinks as residuals shrink, so steps get smaller near
+            the minimum and the run converges smoothly.</li>
+          <li><b>MAE</b> — L = |ŷ − y| on the current point:
+            ∂L/∂m = sign(r)·x, &nbsp; ∂L/∂b = sign(r),
+            with sign(0) = 0. The gradient has <em>constant magnitude</em>
+            regardless of how close you are, so near the optimum the run
+            oscillates or freezes instead of settling.</li>
+        </ul>
+        <p>The loss shown in the readout is the mean over all four points.</p>
+
+        <h3>Things to try</h3>
+        <ul>
+          <li>Scrub the step slider and watch both lines move toward the data:
+            MSE settles toward the answer; MAE moves at a steady pace and then
+            jitters around the answer instead of settling.</li>
+          <li>Push &eta; toward 0.5: MSE diverges (its gradient grows with the
+            residual, so far-away points cause huge steps), while MAE merely
+            oscillates, since its step size is bounded.</li>
+          <li>Start far away (m₀ = −5, b₀ = −5): MAE advances at a steady, bounded
+            speed, while MSE can take enormous steps on the larger-x points and
+            overshoot or diverge.</li>
+        </ul>
+      </details>
+
+    </main>
+  </div>
+
+<script>
+"use strict";
+
+/* If the Plotly CDN script was blocked (offline, script-blocker, or a
+   proxy that rewrites responses and breaks the SRI check), fail loudly
+   and visibly instead of dying on a bare ReferenceError. */
+if (!window.Plotly) {
+  document.querySelector(".plots").insertAdjacentHTML("afterbegin",
+    '<p class="empty-note"><b>Plotly failed to load.</b> Check your ' +
+    "connection or any script-blocker/antivirus web filter, then reload.</p>");
+  throw new Error("Plotly failed to load from CDN");
+}
+
+/* ---------------------- Data and model ---------------------- */
+
+const X = [1, 2, 3, 4];
+const Y = [3, 5, 7, 9];
+const N = X.length;
+
+const COLORS = { mse: "#4f46e5", mae: "#ea580c" };
+const PLOT_OPTS = { responsive: true, displaylogo: false };
+
+function meanLoss(m, b, type) {
+  let s = 0;
+  for (let i = 0; i < N; i++) {
+    const r = m * X[i] + b - Y[i];
+    s += type === "mse" ? r * r : Math.abs(r);
+  }
+  return s / N;
+}
+
+/* Stochastic gradient descent: each step uses a single example, cycling
+   through the four points in order, as in the book's exercises. The loss
+   recorded at each step is still the mean over all four points.
+   Returns per-step history, index 0 = init. */
+function train(m0, b0, lr, epochs, type) {
+  let m = m0, b = b0;
+  const hist = { m: [m0], b: [b0], loss: [meanLoss(m0, b0, type)] };
+  for (let t = 0; t < epochs; t++) {
+    const i = t % N;
+    const r = m * X[i] + b - Y[i];
+    let gm, gb;
+    if (type === "mse") { gm = 2 * r * X[i]; gb = 2 * r; }
+    else { const s = Math.sign(r); gm = s * X[i]; gb = s; }
+    m -= lr * gm;
+    b -= lr * gb;
+    hist.m.push(m);
+    hist.b.push(b);
+    hist.loss.push(meanLoss(m, b, type));
+  }
+  return hist;
+}
+
+/* ------------------------- App state ------------------------ */
+
+const $ = (id) => document.getElementById(id);
+const controls = {
+  m0: $("m0"), b0: $("b0"), lr: $("lr"), epochs: $("epochs"), step: $("step"),
+};
+
+let state = null;          // { mse, mae, epochs }
+let currentStep = 0;
+
+function fmt(x, d = 3) {
+  return Number.isFinite(x) ? x.toFixed(d) : "overflow";
+}
+
+/* -------------------------- Drawing ------------------------- */
+
+/* Trace-order contract: each fit plot has
+     0 = data points, 1 = fitted line
+   and updateStep() restyles trace 1 by that fixed index. */
+
+const FIT_DIV = { mse: "fitMse", mae: "fitMae" };
+const XT = [0, 5];
+
+function lineTrace(k, t) {
+  const m = state[k].m[t], b = state[k].b[t];
+  return {
+    x: XT, y: XT.map((x) => m * x + b),
+    mode: "lines", name: `m=${fmt(m)}, b=${fmt(b)}`,
+    line: { color: COLORS[k], width: 3 },
+  };
+}
+
+function drawFit(k, t) {
+  const data = [
+    { x: X, y: Y, mode: "markers", name: "Data",
+      marker: { size: 10, color: "#0e1420" } },
+    lineTrace(k, t),
+  ];
+  Plotly.react(FIT_DIV[k], data, {
+    title: {
+      text: k === "mse" ? "Mean Squared Error" : "Mean Absolute Error",
+      subtitle: {
+        text: k === "mse" ? "loss = (ŷ − y)²" : "loss = |ŷ − y|",
+      },
+    },
+    xaxis: { title: "x", range: [0, 5] },
+    yaxis: { title: "y", range: [0, 11] },
+    legend: { orientation: "h", y: -0.25 },
+    margin: { t: 45, b: 55, l: 55, r: 20 },
+    uirevision: `fit-${k}`,
+  }, PLOT_OPTS);
+}
+
+function updateReadout(t) {
+  $("readMse").textContent =
+    `MSE — m = ${fmt(state.mse.m[t])}, b = ${fmt(state.mse.b[t])}, loss = ${fmt(state.mse.loss[t], 4)}`;
+  $("readMae").textContent =
+    `MAE — m = ${fmt(state.mae.m[t])}, b = ${fmt(state.mae.b[t])}, loss = ${fmt(state.mae.loss[t], 4)}`;
+}
+
+/* Fast path: only the step slider moved — restyle the fitted-line
+   trace in each plot instead of rebuilding them. */
+function updateStep(t) {
+  currentStep = t;
+  $("stepVal").textContent = t;
+
+  for (const k of ["mse", "mae"]) {
+    const m = state[k].m[t], b = state[k].b[t];
+    Plotly.restyle(FIT_DIV[k],
+      { y: [XT.map((x) => m * x + b)], name: [`m=${fmt(m)}, b=${fmt(b)}`] },
+      [1]);
+  }
+
+  updateReadout(t);
+}
+
+/* Slow path: a parameter changed — retrain both runs, rebuild everything. */
+function retrain() {
+  const m0 = +controls.m0.value, b0 = +controls.b0.value;
+  const lr = +controls.lr.value, epochs = +controls.epochs.value;
+
+  state = {
+    mse: train(m0, b0, lr, epochs, "mse"),
+    mae: train(m0, b0, lr, epochs, "mae"),
+    epochs,
+  };
+
+  controls.step.max = epochs;
+  if (currentStep > epochs) currentStep = epochs;
+  controls.step.value = currentStep;
+  $("stepVal").textContent = currentStep;
+
+  drawFit("mse", currentStep);
+  drawFit("mae", currentStep);
+  updateReadout(currentStep);
+}
+
+/* Slider labels update on every input event so the panel always feels
+   live; the expensive retrain + redraw is debounced while dragging. */
+function syncLabels() {
+  $("m0Val").textContent = (+controls.m0.value).toFixed(1);
+  $("b0Val").textContent = (+controls.b0.value).toFixed(1);
+  $("lrVal").textContent = (+controls.lr.value).toFixed(3);
+  $("epochsVal").textContent = controls.epochs.value;
+  $("stepMax").textContent = controls.epochs.value;
+}
+
+/* -------------------------- Events -------------------------- */
+
+let retrainTimer = null;
+for (const id of ["m0", "b0", "lr", "epochs"]) {
+  controls[id].addEventListener("input", () => {
+    syncLabels();
+    clearTimeout(retrainTimer);
+    retrainTimer = setTimeout(retrain, 100);
+  });
+}
+controls.step.addEventListener("input", () => updateStep(+controls.step.value));
+
+/* Reset restores the defaults declared on the slider elements themselves,
+   so the HTML stays the single source of truth for initial values. */
+$("reset").addEventListener("click", () => {
+  clearTimeout(retrainTimer);
+  for (const id of ["m0", "b0", "lr", "epochs"]) {
+    controls[id].value = controls[id].defaultValue;
+  }
+  currentStep = 0;
+  controls.step.value = 0;
+  syncLabels();
+  retrain();
+});
+
+syncLabels();
+retrain();
+</script>
+</body>
+</html>
