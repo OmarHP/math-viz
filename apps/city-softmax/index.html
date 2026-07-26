@@ -239,8 +239,18 @@
       color: var(--muted);
       text-align: center;
     }
-    #diagram { flex: 1; height: 48vh; min-height: 380px; }
-    #diagram svg { width: 100%; height: 100%; display: block; }
+    #diagram {
+      flex: 1;
+      height: 48vh;
+      min-height: 380px;
+      padding: 0.25rem;
+    }
+    #diagram svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+      font-family: var(--font);
+    }
 
     /* Keep the map and model diagram at equal widths on desktop. */
     .overview-row {
@@ -450,7 +460,8 @@
       <section class="param-panel">
         <div class="param-panel-heading">
           <h2>Model parameters</h2>
-          <p>Adjust each city's slopes and bias to reshape the model.</p>
+          <p>mᵢ₁ = longitude weight &middot; mᵢ₂ = latitude weight
+            &middot; bᵢ = bias</p>
         </div>
         <div class="param-grid" id="paramRow"></div>
       </section>
@@ -765,10 +776,20 @@ function fmt(x, d = 3) {
 
 /* -------------------------- Panels -------------------------- */
 
+const SUBSCRIPTS = ["₁", "₂", "₃", "₄"];
 const PARAM_META = {
-  mLon: { label: "Longitude weight (m₁)", min: -2, max: 2, step: 0.005, digits: 3 },
-  mLat: { label: "Latitude weight (m₂)",  min: -2, max: 2, step: 0.005, digits: 3 },
-  b:    { label: "Bias (b)",              min: -5, max: 5, step: 0.01,  digits: 2 },
+  mLon: {
+    label: (ci) => `m${SUBSCRIPTS[ci]}₁`,
+    min: -2, max: 2, step: 0.005, digits: 3,
+  },
+  mLat: {
+    label: (ci) => `m${SUBSCRIPTS[ci]}₂`,
+    min: -2, max: 2, step: 0.005, digits: 3,
+  },
+  b: {
+    label: (ci) => `b${SUBSCRIPTS[ci]}`,
+    min: -5, max: 5, step: 0.01, digits: 2,
+  },
 };
 
 function paramKeys() { return mode === "city4" ? ["mLon", "mLat", "b"] : ["mLon", "b"]; }
@@ -787,7 +808,7 @@ function buildParamPanel() {
       const id = `p${ci}_${key}`;
       const v = paramsByCity[ci][key];
       html += `<div class="control">` +
-        `<label for="${id}">${meta.label} <span class="val">` +
+        `<label for="${id}">${meta.label(ci)} <span class="val">` +
         `<input type="number" id="${id}N" min="${meta.min}" max="${meta.max}" step="${meta.step}" value="${v}">` +
         `</span></label>` +
         `<input type="range" id="${id}" data-city="${ci}" data-key="${key}" ` +
@@ -1118,75 +1139,143 @@ function applyViewUpdate(kind) {
 
 /* ------------------- Forward-pass SVG diagram ----------------- */
 
-/* Rebuild the small inline SVG every render, parameterized by mode:
-   city4 = 2 inputs → 4 hidden → softmax → 4 outputs,
-   city3 = 1 input (x₁ = xLon) → 3 hidden → softmax → 3 outputs.
-   Edge stroke width is proportional to |m| and edges carry the class color. */
+/* Rebuild the inline SVG every render, parameterized by mode:
+   city4 = 2 inputs → weights + biases → 4 logits → softmax → 4 outputs,
+   city3 = 1 input (x₁ = xLon) → weights + biases → 3 logits → softmax
+   → 3 outputs. Parameter symbols and live values stay visible so the
+   diagram reads like the book's worked forward pass. */
 function renderDiagram(h, yhat, predIdx) {
   const classes = activeClasses();
   const nC = classes.length;
   const is4 = mode === "city4";
-  const W = 560, H = 420;
-  const inX = 70, hidX = 250, outX = 550;
-  const inY = is4 ? [140, 280] : [210];
-  const hidY = is4 ? [75, 165, 255, 345] : [105, 210, 315];
-  const boxX = 350, boxW = 84, boxY = 140, boxH = 140;
-  let s = "";
+  const W = 720, H = 390;
+  const inX = 58, biasX = 295, logitX = 398, outX = 607;
+  const inY = is4 ? [128, 262] : [195];
+  const rowY = is4 ? [56, 148, 240, 332] : [82, 195, 308];
+  const boxX = 468, boxW = 94, boxY = is4 ? 37 : 55;
+  const boxH = is4 ? 314 : 280;
+  const subs = SUBSCRIPTS;
+  let edges = "";
+  let labels = "";
+  let nodes = "";
 
-  /* Edges: inputs -> hidden, labeled with the relevant slope. */
+  nodes += `<defs>${classes.map((ci) => {
+    const arrowId = `forward-pass-arrow-${ci}`;
+    return `<marker id="${arrowId}" viewBox="0 0 8 8" refX="7" refY="4"
+      markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,0 L8,4 L0,8 Z" fill="${CITIES[ci].color}"/>
+    </marker>`;
+  }).join("")}</defs>`;
+
+  /* Quiet column labels help identify the stages without competing with
+     the live values. */
+  nodes += `<g fill="var(--muted)" font-size="9" font-weight="600"
+    text-transform="uppercase" letter-spacing="0.7">
+    <text x="${inX}" y="14" text-anchor="middle">input x</text>
+    <text x="${biasX - 14}" y="14" text-anchor="middle">weights + bias</text>
+    <text x="${logitX}" y="14" text-anchor="middle">logits h</text>
+    <text x="${outX + 45}" y="14" text-anchor="middle">probabilities ŷ</text>
+  </g>`;
+
+  /* Inputs feed each class's affine unit. Color tracks the city pathway and
+     stroke width tracks |m|; the printed value carries the sign. */
   for (let j = 0; j < inY.length; j++) {
     for (let i = 0; i < nC; i++) {
       const p = paramsByCity[classes[i]];
       const m = is4 ? (j === 0 ? p.mLon : p.mLat) : p.mLon;
-      const w = 1 + 2.2 * Math.min(Math.abs(m), 2);
-      const x1 = inX + 24, y1 = inY[j], x2 = hidX - 24, y2 = hidY[i];
-      const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
-      s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${CITIES[classes[i]].color}" stroke-width="${w.toFixed(1)}" opacity="0.55"/>`;
-      s += `<text x="${mx}" y="${my - 3}" font-size="9" fill="${CITIES[classes[i]].color}" text-anchor="middle">${fmt(m, 3)}</text>`;
+      const color = CITIES[classes[i]].color;
+      const width = 1 + 2.2 * Math.min(Math.abs(m), 2);
+      const x1 = inX + 31, y1 = inY[j], x2 = biasX - 31, y2 = rowY[i];
+      const labelY = is4 ? rowY[i] + (j === 0 ? -8 : 12) : rowY[i] + 4;
+      edges += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"
+        stroke="${color}" stroke-width="${width.toFixed(2)}" opacity="0.62"/>`;
+      labels += `<text x="${biasX - 38}" y="${labelY}" font-size="9.5"
+        font-weight="600" fill="var(--ink)" text-anchor="end"
+        paint-order="stroke" stroke="var(--card)" stroke-width="4"
+        stroke-linejoin="round">m${subs[i]}${subs[j]} = ${fmt(m, 3)}</text>`;
     }
   }
-  /* Edges: hidden -> softmax box -> outputs. */
+
+  /* Bias → logit → softmax → probability, with an arrow at every
+     transformation so the forward-pass direction remains obvious. */
   for (let i = 0; i < nC; i++) {
-    s += `<line x1="${hidX + 24}" y1="${hidY[i]}" x2="${boxX}" y2="${boxY + boxH / 2}" stroke="${CITIES[classes[i]].color}" stroke-width="1.4" opacity="0.7"/>`;
-    s += `<line x1="${boxX + boxW}" y1="${boxY + boxH / 2}" x2="${outX - 4}" y2="${hidY[i]}" stroke="${CITIES[classes[i]].color}" stroke-width="1.4" opacity="0.7"/>`;
+    const y = rowY[i];
+    const color = CITIES[classes[i]].color;
+    const arrowId = `forward-pass-arrow-${classes[i]}`;
+    edges += `<line x1="${biasX + 31}" y1="${y}" x2="${logitX - 39}" y2="${y}"
+      stroke="${color}" stroke-width="1.7" marker-end="url(#${arrowId})"/>`;
+    edges += `<line x1="${logitX + 37}" y1="${y}" x2="${boxX - 7}" y2="${y}"
+      stroke="${color}" stroke-width="1.7" marker-end="url(#${arrowId})"/>`;
+    edges += `<line x1="${boxX + boxW}" y1="${y}" x2="${outX - 10}" y2="${y}"
+      stroke="${color}" stroke-width="1.7" marker-end="url(#${arrowId})"/>`;
   }
 
-  /* Input nodes show the current probe coordinates. */
+  /* Input nodes show the current probe coordinates and their meaning. */
   const inputs = is4
-    ? [{ label: "x₁", sub: "lon − 2.3514",  val: probe.xLon },
-       { label: "x₂", sub: "lat − 48.8575", val: probe.xLat }]
-    : [{ label: "x₁", sub: "lon − 2.3514",  val: probe.xLon }];
+    ? [{ label: "x₁", sub: "longitude offset", val: probe.xLon },
+       { label: "x₂", sub: "latitude offset",  val: probe.xLat }]
+    : [{ label: "x₁", sub: "longitude offset", val: probe.xLon }];
   for (let j = 0; j < inputs.length; j++) {
-    s += `<circle cx="${inX}" cy="${inY[j]}" r="24" fill="#ffffff" stroke="#0e1420" stroke-width="1.5"/>`;
-    s += `<text x="${inX}" y="${inY[j] + 4}" font-size="11" text-anchor="middle">${fmt(inputs[j].val, 2)}</text>`;
-    s += `<text x="${inX}" y="${inY[j] - 33}" font-size="13" font-weight="600" text-anchor="middle">${inputs[j].label}</text>`;
-    s += `<text x="${inX}" y="${inY[j] + 42}" font-size="8" fill="#5d6b7e" text-anchor="middle">${inputs[j].sub}</text>`;
+    nodes += `<circle cx="${inX}" cy="${inY[j]}" r="31"
+      fill="var(--card)" stroke="var(--muted)" stroke-width="1.7"/>`;
+    nodes += `<text x="${inX}" y="${inY[j] - 2}" font-size="14"
+      font-weight="600" fill="var(--ink)" text-anchor="middle">${fmt(inputs[j].val, 3)}</text>`;
+    nodes += `<text x="${inX}" y="${inY[j] + 17}" font-size="12"
+      font-style="italic" fill="var(--muted)" text-anchor="middle">${inputs[j].label}</text>`;
+    nodes += `<text x="${inX}" y="${inY[j] + 48}" font-size="8.5"
+      fill="var(--muted)" text-anchor="middle">${inputs[j].sub}</text>`;
   }
 
-  /* Hidden nodes show b_i inside and h_i below. */
+  /* Each class gets a clearly named bias node and a separate live logit. */
   for (let i = 0; i < nC; i++) {
-    s += `<circle cx="${hidX}" cy="${hidY[i]}" r="22" fill="#ffffff" stroke="${CITIES[classes[i]].color}" stroke-width="2.5"/>`;
-    s += `<text x="${hidX}" y="${hidY[i] + 4}" font-size="10" text-anchor="middle">${fmt(paramsByCity[classes[i]].b, 2)}</text>`;
-    s += `<text x="${hidX}" y="${hidY[i] + 36}" font-size="10" text-anchor="middle" fill="#5d6b7e">h${i + 1} = ${fmt(h[i], 2)}</text>`;
+    const color = CITIES[classes[i]].color;
+    nodes += `<circle cx="${biasX}" cy="${rowY[i]}" r="31"
+      fill="var(--card)" stroke="${color}" stroke-width="2.3"/>`;
+    nodes += `<text x="${biasX}" y="${rowY[i] - 2}" font-size="13"
+      font-weight="600" fill="var(--ink)" text-anchor="middle">${fmt(paramsByCity[classes[i]].b, 3)}</text>`;
+    nodes += `<text x="${biasX}" y="${rowY[i] + 17}" font-size="11"
+      font-style="italic" fill="var(--muted)" text-anchor="middle">b${subs[i]}</text>`;
+
+    nodes += `<text x="${logitX}" y="${rowY[i] - 1}" font-size="15"
+      font-weight="600" fill="var(--ink)" text-anchor="middle">${fmt(h[i], 3)}</text>`;
+    nodes += `<text x="${logitX}" y="${rowY[i] + 17}" font-size="10.5"
+      font-style="italic" fill="var(--muted)" text-anchor="middle">h${subs[i]}</text>`;
   }
 
-  /* Softmax box. */
-  s += `<rect x="${boxX}" y="${boxY}" width="${boxW}" height="${boxH}" rx="10" fill="#eef0fe" stroke="#4f46e5" stroke-width="1.5"/>`;
-  s += `<text x="${boxX + boxW / 2}" y="${boxY + boxH / 2 - 8}" font-size="12" font-weight="600" text-anchor="middle" fill="#4f46e5">softmax</text>`;
-  s += `<text x="${boxX + boxW / 2}" y="${boxY + boxH / 2 + 10}" font-size="9" text-anchor="middle" fill="#4f46e5">e^hᵢ / Σ e^hⱼ</text>`;
+  /* Softmax is shown as the shared normalization operation. */
+  nodes += `<rect x="${boxX}" y="${boxY}" width="${boxW}" height="${boxH}"
+    rx="13" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"/>`;
+  nodes += `<text x="${boxX + boxW / 2}" y="${boxY + boxH / 2 - 29}"
+    font-size="10.5" fill="var(--ink)" text-anchor="middle">eʰⁱ</text>`;
+  nodes += `<line x1="${boxX + 25}" y1="${boxY + boxH / 2 - 21}"
+    x2="${boxX + boxW - 25}" y2="${boxY + boxH / 2 - 21}"
+    stroke="var(--accent)" stroke-width="1"/>`;
+  nodes += `<text x="${boxX + boxW / 2}" y="${boxY + boxH / 2 - 6}"
+    font-size="10.5" fill="var(--ink)" text-anchor="middle">Σⱼ eʰʲ</text>`;
+  nodes += `<text x="${boxX + boxW / 2}" y="${boxY + boxH / 2 + 27}"
+    font-size="12" font-weight="600" fill="var(--ink)"
+    text-anchor="middle">Softmax</text>`;
 
-  /* Output column: ŷ_i + city name, with the prediction marked in place. */
+  /* Output column: explicitly named ŷ_i values plus city labels. */
   for (let i = 0; i < nC; i++) {
-    const bold = i === predIdx ? ' font-weight="700"' : "";
-    s += `<text x="${outX}" y="${hidY[i] + 4}" font-size="12" text-anchor="end" fill="${CITIES[classes[i]].color}"${bold}>${CITIES[classes[i]].name} ${fmt(yhat[i], 3)}</text>`;
-    if (i === predIdx) {
-      s += `<text x="${outX}" y="${hidY[i] + 19}" font-size="9" font-weight="600" text-anchor="end" fill="#5d6b7e">✓ predicted</text>`;
-    }
+    const weight = i === predIdx ? "700" : "600";
+    const cityLabel = i === predIdx
+      ? `${CITIES[classes[i]].name} · predicted`
+      : CITIES[classes[i]].name;
+    nodes += `<text x="${outX}" y="${rowY[i] - 1}" font-size="14"
+      font-weight="${weight}" fill="var(--ink)">ŷ${subs[i]} = ${fmt(yhat[i], 3)}</text>`;
+    nodes += `<text x="${outX}" y="${rowY[i] + 17}" font-size="9.5"
+      font-weight="${weight}" fill="var(--muted)">${i === predIdx ? "✓ " : ""}${cityLabel}</text>`;
   }
 
   const predictedCity = CITIES[classes[predIdx]].name;
+  const probabilitySummary = classes.map((ci, i) =>
+    `${CITIES[ci].name} y-hat ${i + 1} ${fmt(yhat[i], 3)}`).join(", ");
   $("diagram").innerHTML =
-    `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Forward pass diagram. Predicted city: ${predictedCity}.">${s}</svg>`;
+    `<svg viewBox="0 0 ${W} ${H}" role="img"
+      aria-label="Forward pass diagram. Predicted city: ${predictedCity}. ${probabilitySummary}">
+      ${edges}${labels}${nodes}
+    </svg>`;
 }
 
 /* --------------------- Readout and dataset -------------------- */
