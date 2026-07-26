@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Interactive linear softmax classifier over European city landmarks: 3 cities from longitude alone (1D) or 4 cities with latitude (2D). Drag a probe across the decision-region map and watch the scores, softmax probabilities, and forward-pass diagram update live.">
-  <title>Classifying European Cities with Softmax · Math & AI Visualizations</title>
+  <meta name="description" content="Interactive Tiny GPS Model: use longitude and latitude to predict a European city and watch linear logits become softmax probabilities.">
+  <title>Tiny GPS Model · Math & AI Visualizations</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%234f46e5'/%3E%3Cpath d='M7 23 L13 15 L18 19 L25 8' stroke='white' stroke-width='2.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="../../shared/style.css">
   <script src="./europe-110m.js"></script>
@@ -311,14 +311,14 @@
 
   <header class="app-header">
     <a class="back" href="../../index.html">&larr; All visualizations</a>
-    <h1>Classifying European Cities with Softmax</h1>
+    <h1>Tiny GPS Model</h1>
     <p class="subtitle">
-      Twenty landmarks in four European cities, classified by a linear model
-      followed by softmax. With 3 cities (Madrid, Paris, Berlin) longitude
-      alone is enough; adding Barcelona forces a second input, latitude,
-      because its longitude sits on top of Paris's. Switch between the two
-      models, drag the probe across the map, and tweak every weight and bias
-      to watch the scores, probabilities, and decision regions respond.
+      From longitude and latitude to city probabilities. Explore the
+      book&rsquo;s linear GPS classifier in two steps: begin with Madrid,
+      Paris, and Berlin using longitude x&#8321;, then add Barcelona and
+      latitude x&#8322;. Move the probe or edit the parameters to see the
+      model&rsquo;s logits (linear scores) pass through softmax and become
+      predicted probabilities.
     </p>
   </header>
 
@@ -414,7 +414,7 @@
         </div>
         <div class="plot-card diagram-card">
           <div class="diagram-title">Forward pass at the probe</div>
-          <div class="diagram-sub">x &rarr; scores h &rarr; softmax &rarr; probabilities &#375;</div>
+          <div class="diagram-sub">x &rarr; logits h &rarr; softmax &rarr; probabilities &#375;</div>
           <div id="diagram"></div>
           <button type="button" class="fs-btn" title="Fullscreen" aria-label="Fullscreen">&#x26F6;</button>
         </div>
@@ -454,17 +454,17 @@
         unchanged, biases shifted accordingly).</p>
 
         <h3>Model</h3>
-        <p>Each class i scores the input with an affine function &mdash;
+        <p>Each class i produces a logit with an affine function &mdash;
         <code>h&#7522; = m&#7522;&#8321;x&#8321; + b&#7522;</code> in the 3-city model
         (a line), <code>h&#7522; = m&#7522;&#8321;x&#8321; + m&#7522;&#8322;x&#8322; + b&#7522;</code>
-        in the 4-city model (a plane). Softmax normalizes the scores into
+        in the 4-city model (a plane). Softmax normalizes the logits into
         probabilities:</p>
         <p><code>&#375;&#7522; = e^h&#7522; / &#931;&#2092; e^h&#2092;</code></p>
         <p>For numerical stability the implementation subtracts max(h) before
         exponentiating, which leaves the result unchanged but avoids overflow.
         The predicted class is <code>argmax&#7522; &#375;&#7522;</code>, which
         partitions the input space into the decision regions shown on the map
-        &mdash; vertical bands in the 3-city model (the score ignores
+        &mdash; vertical bands in the 3-city model (the logits ignore
         latitude), general regions in the 4-city model.</p>
 
         <h3>Default parameters</h3>
@@ -532,11 +532,15 @@ const GREY = "#9ca3af";
    plots live in these shifted coordinates; raw lat/lon is display metadata. */
 const PARIS_CENTER = { lat: 48.8575, lon: 2.3514 };
 
-/* Convert the bundled Natural Earth polygons to one lightweight Plotly
-   line path in the model's Paris-centered coordinate system. */
-function shiftedEuropeBoundaries(geojson) {
-  const x = [], y = [];
-  if (!geojson || !Array.isArray(geojson.features)) return { x, y };
+/* Convert the bundled Natural Earth polygons to Paris-centered coordinates.
+   Land is rendered as background shapes because Plotly always places heatmaps
+   below scatter traces, regardless of trace order. Country outlines remain a
+   scatter trace so they can sit above the translucent decision regions. */
+function shiftedEuropeGeometry(geojson) {
+  const x = [], y = [], landShapes = [];
+  if (!geojson || !Array.isArray(geojson.features)) {
+    return { x, y, landShapes };
+  }
 
   function appendRing(ring) {
     for (const point of ring) {
@@ -547,6 +551,15 @@ function shiftedEuropeBoundaries(geojson) {
     y.push(null);
   }
 
+  function ringPath(ring) {
+    if (!Array.isArray(ring) || ring.length < 3) return "";
+    return ring.map((point, i) => {
+      const px = point[0] - PARIS_CENTER.lon;
+      const py = point[1] - PARIS_CENTER.lat;
+      return `${i ? "L" : "M"} ${px},${py}`;
+    }).join(" ") + " Z";
+  }
+
   for (const feature of geojson.features) {
     const geometry = feature.geometry;
     if (!geometry) continue;
@@ -555,12 +568,25 @@ function shiftedEuropeBoundaries(geojson) {
       : geometry.type === "MultiPolygon" ? geometry.coordinates : [];
     for (const polygon of polygons) {
       for (const ring of polygon) appendRing(ring);
+      const path = polygon.map(ringPath).filter(Boolean).join(" ");
+      if (path) {
+        landShapes.push({
+          type: "path", path, xref: "x", yref: "y",
+          fillcolor: "#f8fafc", fillrule: "evenodd",
+          line: { width: 0 }, layer: "below",
+        });
+      }
     }
   }
-  return { x, y };
+  return { x, y, landShapes };
 }
 
-const EUROPE_BOUNDARIES = shiftedEuropeBoundaries(window.EUROPE_GEOJSON);
+const EUROPE_GEOMETRY = shiftedEuropeGeometry(window.EUROPE_GEOJSON);
+const EUROPE_BOUNDARIES = {
+  x: EUROPE_GEOMETRY.x,
+  y: EUROPE_GEOMETRY.y,
+};
+const EUROPE_LAND_SHAPES = EUROPE_GEOMETRY.landShapes;
 
 const DATASET = [
   { name: "Center of Madrid",    city: 0, lat: 40.4167, lon: -3.7033 },
@@ -832,6 +858,8 @@ function drawMap() {
     /* Plotly's own drag-to-zoom would fight the custom probe drag. */
     dragmode: false,
     showlegend: false,
+    plot_bgcolor: "#dfe7eb",
+    shapes: EUROPE_LAND_SHAPES,
     margin: { t: 55, b: 55, l: 55, r: 20 },
     uirevision: "map",
   }, PLOT_OPTS);
@@ -933,7 +961,7 @@ function probeTopTrace(kind, h, yhat, predIdx) {
 function drawView(kind) {
   const classes = activeClasses();
   const div = kind === "h" ? "hPlot" : "yPlot";
-  const title = kind === "h" ? "Scores h — before softmax"
+  const title = kind === "h" ? "Logits h — before softmax"
                              : "Probabilities ŷ — after softmax";
   const h = scoresAt(probe.xLat, probe.xLon);
   const yhat = softmax(h);
