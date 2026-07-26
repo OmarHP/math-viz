@@ -13,11 +13,6 @@
           crossorigin="anonymous"></script>
   <style>
     /* App-specific styles — shared/style.css stays app-agnostic. */
-    .pill.madrid    { --pill-color: #3b82f6; }
-    .pill.paris     { --pill-color: #ef4444; }
-    .pill.berlin    { --pill-color: #22c55e; }
-    .pill.barcelona { --pill-color: #a855f7; }
-
     /* Full-width rows instead of the shared sidebar layout. */
     .app-layout {
       grid-template-columns: 1fr;
@@ -247,32 +242,71 @@
     #diagram { flex: 1; height: 48vh; min-height: 380px; }
     #diagram svg { width: 100%; height: 100%; display: block; }
 
-    /* Row 3: parameter columns, one per class. */
-    .param-row {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-      gap: 1.25rem;
-      margin-bottom: 1.25rem;
+    /* Keep the map and model diagram at equal widths on desktop. */
+    .overview-row {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     }
-    .param-card {
+
+    /* One model-parameter panel containing a column for each class. */
+    .param-panel {
       background: var(--card);
       border: 1px solid var(--line);
-      border-top: 4px solid var(--c, var(--line));
       border-radius: var(--radius);
       box-shadow: var(--shadow-sm);
-      padding: 0.9rem 1.1rem;
+      padding: 1rem 1.1rem;
+      margin-bottom: 1.25rem;
+    }
+    .param-panel-heading {
+      margin-bottom: 1rem;
+      padding-bottom: 0.8rem;
+      border-bottom: 1px solid var(--line);
+    }
+    .param-panel-heading h2 {
+      margin: 0 0 0.2rem;
+      font-size: 1rem;
+      font-weight: 650;
+    }
+    .param-panel-heading p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+    .param-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 0;
+    }
+    .param-card {
+      min-width: 0;
+      padding: 0.15rem 1rem 0;
+    }
+    .param-card + .param-card {
+      border-left: 1px solid var(--line);
     }
     .param-card h2 {
       margin: 0 0 0.8rem;
       font-size: 0.95rem;
       font-weight: 650;
-      color: var(--c, var(--ink));
+      color: var(--ink);
+    }
+    .param-swatch {
+      display: inline-block;
+      width: 0.62rem;
+      height: 0.62rem;
+      margin-right: 0.42rem;
+      border-radius: 50%;
+      background: var(--c, var(--line));
     }
     .param-card .control { margin-bottom: 0.9rem; }
     .param-card .control:last-child { margin-bottom: 0.25rem; }
 
     @media (max-width: 850px) {
+      .overview-row { grid-template-columns: 1fr; }
       #hPlot, #yPlot, #mapPlot, #diagram { height: 420px; min-height: 0; }
+      .param-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .param-card { padding: 0.8rem 1rem; }
+      .param-card:nth-child(odd) { border-left: 0; }
+      .param-card:nth-child(n+3) { border-top: 1px solid var(--line); }
     }
     @media (max-width: 620px) {
       .controls-bar { padding: 0.9rem; }
@@ -300,6 +334,12 @@
         display: inline-block;
         margin-top: 0.55rem;
         white-space: normal;
+      }
+      .param-panel { padding: 0.9rem; }
+      .param-grid { grid-template-columns: 1fr; }
+      .param-card + .param-card {
+        border-top: 1px solid var(--line);
+        border-left: 0;
       }
       .probe-coordinate { padding: 0.75rem; }
       .probe-coordinate label { align-items: flex-start; }
@@ -392,23 +432,8 @@
         </div>
       </section>
 
-      <!-- ============== Row 2: scores and probabilities ============== -->
-      <div class="plot-row">
-        <div class="plot-card">
-          <div id="hPlot" class="plot"></div>
-          <button type="button" class="fs-btn" title="Fullscreen" aria-label="Fullscreen">&#x26F6;</button>
-        </div>
-        <div class="plot-card">
-          <div id="yPlot" class="plot"></div>
-          <button type="button" class="fs-btn" title="Fullscreen" aria-label="Fullscreen">&#x26F6;</button>
-        </div>
-      </div>
-
-      <!-- ===== Row 3: parameters — right under the plots they move ===== -->
-      <div class="param-row" id="paramRow"></div>
-
-      <!-- ================ Row 4: map and forward pass ================ -->
-      <div class="plot-row">
+      <!-- ===== Row 2: intuitive result — map and forward pass ===== -->
+      <div class="plot-row overview-row">
         <div class="plot-card">
           <div id="mapPlot" class="plot"></div>
           <button type="button" class="fs-btn" title="Fullscreen" aria-label="Fullscreen">&#x26F6;</button>
@@ -421,10 +446,25 @@
         </div>
       </div>
 
-      <div class="readout">
-        <span class="pill" id="readH"></span>
-        <span class="pill" id="readY"></span>
-        <span class="pill" id="readPred"></span>
+      <!-- ===== Row 3: one model-parameter panel ===== -->
+      <section class="param-panel">
+        <div class="param-panel-heading">
+          <h2>Model parameters</h2>
+          <p>Adjust each city's slopes and bias to reshape the model.</p>
+        </div>
+        <div class="param-grid" id="paramRow"></div>
+      </section>
+
+      <!-- ===== Row 4: logit and probability panels ===== -->
+      <div class="plot-row">
+        <div class="plot-card">
+          <div id="hPlot" class="plot"></div>
+          <button type="button" class="fs-btn" title="Fullscreen" aria-label="Fullscreen">&#x26F6;</button>
+        </div>
+        <div class="plot-card">
+          <div id="yPlot" class="plot"></div>
+          <button type="button" class="fs-btn" title="Fullscreen" aria-label="Fullscreen">&#x26F6;</button>
+        </div>
       </div>
 
       <details class="about">
@@ -726,9 +766,9 @@ function fmt(x, d = 3) {
 /* -------------------------- Panels -------------------------- */
 
 const PARAM_META = {
-  mLon: { label: "m₁ (x₁ · lon)", min: -2, max: 2, step: 0.005, digits: 3 },
-  mLat: { label: "m₂ (x₂ · lat)", min: -2, max: 2, step: 0.005, digits: 3 },
-  b:    { label: "b",              min: -5, max: 5, step: 0.01,  digits: 2 },
+  mLon: { label: "Longitude weight (m₁)", min: -2, max: 2, step: 0.005, digits: 3 },
+  mLat: { label: "Latitude weight (m₂)",  min: -2, max: 2, step: 0.005, digits: 3 },
+  b:    { label: "Bias (b)",              min: -5, max: 5, step: 0.01,  digits: 2 },
 };
 
 function paramKeys() { return mode === "city4" ? ["mLon", "mLat", "b"] : ["mLon", "b"]; }
@@ -740,7 +780,8 @@ function buildParamPanel() {
   let html = "";
   for (const ci of activeClasses()) {
     html += `<div class="param-card" style="--c:${CITIES[ci].color}">` +
-            `<h2>${CITIES[ci].name}</h2>`;
+            `<h2><span class="param-swatch" aria-hidden="true"></span>` +
+            `${CITIES[ci].name}</h2>`;
     for (const key of paramKeys()) {
       const meta = PARAM_META[key];
       const id = `p${ci}_${key}`;
@@ -1134,14 +1175,18 @@ function renderDiagram(h, yhat, predIdx) {
   s += `<text x="${boxX + boxW / 2}" y="${boxY + boxH / 2 - 8}" font-size="12" font-weight="600" text-anchor="middle" fill="#4f46e5">softmax</text>`;
   s += `<text x="${boxX + boxW / 2}" y="${boxY + boxH / 2 + 10}" font-size="9" text-anchor="middle" fill="#4f46e5">e^hᵢ / Σ e^hⱼ</text>`;
 
-  /* Output column: ŷ_i + city name, predicted class bolded. */
+  /* Output column: ŷ_i + city name, with the prediction marked in place. */
   for (let i = 0; i < nC; i++) {
     const bold = i === predIdx ? ' font-weight="700"' : "";
     s += `<text x="${outX}" y="${hidY[i] + 4}" font-size="12" text-anchor="end" fill="${CITIES[classes[i]].color}"${bold}>${CITIES[classes[i]].name} ${fmt(yhat[i], 3)}</text>`;
+    if (i === predIdx) {
+      s += `<text x="${outX}" y="${hidY[i] + 19}" font-size="9" font-weight="600" text-anchor="end" fill="#5d6b7e">✓ predicted</text>`;
+    }
   }
 
+  const predictedCity = CITIES[classes[predIdx]].name;
   $("diagram").innerHTML =
-    `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Forward pass diagram">${s}</svg>`;
+    `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Forward pass diagram. Predicted city: ${predictedCity}.">${s}</svg>`;
 }
 
 /* --------------------- Readout and dataset -------------------- */
@@ -1154,24 +1199,6 @@ function nearestLandmark() {
     if (dist < NEAR_EPS && (!best || dist < best.dist)) best = { idx, dist };
   });
   return best;
-}
-
-function updateReadout(h, yhat, predIdx) {
-  const classes = activeClasses();
-  $("readH").textContent = `h = (${h.map((v) => fmt(v, 3)).join(", ")})`;
-  $("readY").textContent = `ŷ = (${yhat.map((v) => fmt(v, 3)).join(", ")})`;
-  const predCity = classes[predIdx];
-  let txt = `Predicted: ${CITIES[predCity].name}`;
-  const near = nearestLandmark();
-  if (near) {
-    const d = DATASET[near.idx];
-    txt += d.city === predCity
-      ? ` — ${d.name} ✓`
-      : ` — ${d.name} is ${CITIES[d.city].name} ✗`;
-  }
-  const el = $("readPred");
-  el.textContent = txt;
-  el.style.setProperty("--pill-color", CITIES[predCity].color);
 }
 
 function highlightDataset() {
@@ -1215,7 +1242,6 @@ function probeState() {
    pills, dataset highlight. */
 function probeExtras(ps) {
   renderDiagram(ps.h, ps.yhat, ps.pred);
-  updateReadout(ps.h, ps.yhat, ps.pred);
   highlightDataset();
 }
 
