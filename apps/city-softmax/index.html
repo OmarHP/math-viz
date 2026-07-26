@@ -1,0 +1,1231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Interactive linear softmax classifier over European city landmarks: 3 cities from longitude alone (1D) or 4 cities with latitude (2D). Drag a probe across the decision-region map and watch the scores, softmax probabilities, and forward-pass diagram update live.">
+  <title>Classifying European Cities with Softmax · Math & AI Visualizations</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%234f46e5'/%3E%3Cpath d='M7 23 L13 15 L18 19 L25 8' stroke='white' stroke-width='2.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="../../shared/style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"
+          integrity="sha384-cCVCZkAjYNxaYKbM8lsArLznDF/SvMFr1jcZrvOpSTCa0W40ZAdLzHCEulnUa5i7"
+          crossorigin="anonymous"></script>
+  <style>
+    /* App-specific styles — shared/style.css stays app-agnostic. */
+    .pill.madrid    { --pill-color: #3b82f6; }
+    .pill.paris     { --pill-color: #ef4444; }
+    .pill.berlin    { --pill-color: #22c55e; }
+    .pill.barcelona { --pill-color: #a855f7; }
+
+    /* Full-width rows instead of the shared sidebar layout. */
+    .app-layout {
+      grid-template-columns: 1fr;
+      max-width: 1400px;
+      margin-bottom: 1.25rem;
+    }
+
+    /* Row 1: controls bar (mode, probe, dataset, reset). */
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1.5rem 2.25rem;
+      align-items: flex-start;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-sm);
+      padding: 1rem 1.2rem;
+      margin-bottom: 1.25rem;
+    }
+    .controls-bar h2 {
+      margin: 0 0 0.6rem;
+      font-size: 0.78rem;
+      font-weight: 650;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+    .ctl-probe { flex: 1 1 260px; min-width: 240px; }
+    .ctl-probe .control { margin-bottom: 0.7rem; }
+
+    /* Editable number inputs living inside the slider labels. */
+    .val input[type="number"] {
+      width: 4.6rem;
+      font: inherit;
+      font-size: 0.8rem;
+      color: var(--muted);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 0.05rem 0.3rem;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    .val input[type="number"]:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: var(--ring);
+    }
+
+    .hint { font-size: 0.78rem; color: var(--muted); margin: 0.4rem 0 0; }
+
+    /* Dataset picker: collapsible list grouped by city. */
+    .data-picker { font-size: 0.88rem; }
+    .data-picker summary {
+      cursor: pointer;
+      font-weight: 600;
+      border-radius: 6px;
+    }
+    .data-picker summary:focus-visible { outline: none; box-shadow: var(--ring); }
+    .data-city { margin-top: 0.5rem; }
+    .data-city h3 {
+      margin: 0 0 0.15rem;
+      font-size: 0.8rem;
+      font-weight: 650;
+    }
+    .data-city ul { list-style: none; margin: 0; padding: 0; }
+    .data-city li {
+      cursor: pointer;
+      padding: 0.1rem 0.4rem;
+      border-radius: 6px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .data-city li:hover { background: var(--accent-soft); }
+    .data-city li.near { background: var(--accent-soft); font-weight: 600; }
+    .data-city li span { color: var(--muted); font-size: 0.78rem; }
+    .data-picker.inactive .data-city[data-city="3"] { opacity: 0.45; }
+
+    .reset-btn {
+      padding: 0.5rem 0.85rem;
+      font: inherit;
+      font-size: 0.88rem;
+      font-weight: 550;
+      color: var(--accent);
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      box-shadow: var(--shadow-sm);
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .reset-btn:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .reset-btn:focus-visible { outline: none; box-shadow: var(--ring); }
+
+    /* Plot cards: taller plots + per-card fullscreen button. */
+    .plot-card { position: relative; }
+    #hPlot, #yPlot, #mapPlot { width: 100%; height: 48vh; min-height: 380px; }
+    .fs-btn {
+      position: absolute;
+      bottom: 0.7rem;
+      right: 0.7rem;
+      z-index: 5;
+      padding: 0.15rem 0.5rem;
+      font: inherit;
+      font-size: 0.95rem;
+      color: var(--muted);
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      cursor: pointer;
+      opacity: 0.55;
+      transition: opacity 0.15s ease, border-color 0.15s ease;
+    }
+    .fs-btn:hover { opacity: 1; border-color: var(--accent); color: var(--accent); }
+    .fs-btn:focus-visible { outline: none; box-shadow: var(--ring); opacity: 1; }
+    .plot-card:fullscreen {
+      display: flex;
+      flex-direction: column;
+      background: var(--card);
+      padding: 0.5rem;
+    }
+    .plot-card:fullscreen .plot,
+    .plot-card:fullscreen #diagram {
+      flex: 1;
+      height: auto !important;
+      min-height: 0;
+    }
+
+    /* Forward-pass diagram card (inline SVG, no Plotly). */
+    .diagram-card { display: flex; flex-direction: column; }
+    .diagram-title {
+      font-size: 0.95rem;
+      font-weight: 600;
+      text-align: center;
+      padding-top: 0.5rem;
+    }
+    .diagram-sub {
+      font-size: 0.8rem;
+      color: var(--muted);
+      text-align: center;
+    }
+    #diagram { flex: 1; height: 48vh; min-height: 380px; }
+    #diagram svg { width: 100%; height: 100%; display: block; }
+
+    /* Row 3: parameter columns, one per class. */
+    .param-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 1.25rem;
+      margin-bottom: 1.25rem;
+    }
+    .param-card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-top: 4px solid var(--c, var(--line));
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-sm);
+      padding: 0.9rem 1.1rem;
+    }
+    .param-card h2 {
+      margin: 0 0 0.8rem;
+      font-size: 0.95rem;
+      font-weight: 650;
+      color: var(--c, var(--ink));
+    }
+    .param-card .control { margin-bottom: 0.9rem; }
+    .param-card .control:last-child { margin-bottom: 0.25rem; }
+
+    @media (max-width: 850px) {
+      #hPlot, #yPlot, #mapPlot, #diagram { height: 420px; min-height: 0; }
+    }
+  </style>
+</head>
+<body>
+
+  <header class="app-header">
+    <a class="back" href="../../index.html">&larr; All visualizations</a>
+    <h1>Classifying European Cities with Softmax</h1>
+    <p class="subtitle">
+      Twenty landmarks in four European cities, classified by a linear model
+      followed by softmax. With 3 cities (Madrid, Paris, Berlin) longitude
+      alone is enough; adding Barcelona forces a second input, latitude,
+      because its longitude sits on top of Paris's. Switch between the two
+      models, drag the probe across the map, and tweak every weight and bias
+      to watch the scores, probabilities, and decision regions respond.
+    </p>
+  </header>
+
+  <div class="app-layout">
+    <main class="plots">
+
+      <!-- ================= Row 1: controls bar ================= -->
+      <section class="controls-bar">
+        <div class="ctl-mode">
+          <h2>Model</h2>
+          <div class="toggle">
+            <label><input type="radio" name="mode" id="mode3" value="city3"><span>3 cities &mdash; longitude</span></label>
+            <label><input type="radio" name="mode" id="mode4" value="city4" checked><span>4 cities &mdash; + latitude</span></label>
+          </div>
+          <p class="hint">Switching resets parameters to that model's defaults.</p>
+        </div>
+
+        <div class="ctl-probe">
+          <h2>Probe point</h2>
+          <div class="control">
+            <label for="xLon">x&#8322; = lon &minus; 2.3514 <span class="val"><input type="number" id="xLonNum" step="0.01"></span></label>
+            <input type="range" id="xLon" step="0.01">
+          </div>
+          <div class="control" id="xLatCtl">
+            <label for="xLat">x&#8321; = lat &minus; 48.8575 <span class="val"><input type="number" id="xLatNum" step="0.01"></span></label>
+            <input type="range" id="xLat" step="0.01">
+          </div>
+        </div>
+
+        <div class="ctl-data">
+          <h2>Dataset</h2>
+          <details class="data-picker" id="dataPicker">
+            <summary>20 landmarks &mdash; click to snap probe</summary>
+            <div id="dataList"></div>
+          </details>
+          <p class="hint">Raw lat/lon shown; the model uses shifted coordinates.</p>
+        </div>
+
+        <div class="ctl-reset">
+          <h2>&nbsp;</h2>
+          <button type="button" class="reset-btn" id="reset">Reset to defaults</button>
+        </div>
+      </section>
+
+      <!-- ============== Row 2: scores and probabilities ============== -->
+      <div class="plot-row">
+        <div class="plot-card">
+          <div id="hPlot" class="plot"></div>
+          <button type="button" class="fs-btn" title="Fullscreen" aria-label="Fullscreen">&#x26F6;</button>
+        </div>
+        <div class="plot-card">
+          <div id="yPlot" class="plot"></div>
+          <button type="button" class="fs-btn" title="Fullscreen" aria-label="Fullscreen">&#x26F6;</button>
+        </div>
+      </div>
+
+      <!-- ===== Row 3: parameters — right under the plots they move ===== -->
+      <div class="param-row" id="paramRow"></div>
+
+      <!-- ================ Row 4: map and forward pass ================ -->
+      <div class="plot-row">
+        <div class="plot-card">
+          <div id="mapPlot" class="plot"></div>
+          <button type="button" class="fs-btn" title="Fullscreen" aria-label="Fullscreen">&#x26F6;</button>
+        </div>
+        <div class="plot-card diagram-card">
+          <div class="diagram-title">Forward pass at the probe</div>
+          <div class="diagram-sub">x &rarr; scores h &rarr; softmax &rarr; probabilities &#375;</div>
+          <div id="diagram"></div>
+          <button type="button" class="fs-btn" title="Fullscreen" aria-label="Fullscreen">&#x26F6;</button>
+        </div>
+      </div>
+
+      <div class="readout">
+        <span class="pill" id="readH"></span>
+        <span class="pill" id="readY"></span>
+        <span class="pill" id="readPred"></span>
+      </div>
+
+      <details class="about">
+        <summary>About the math</summary>
+
+        <h3>Where this comes from</h3>
+        <p>The softmax classifier of chapter 2 (Backpropagation) of
+        <a href="https://www.welchlabs.com/store/illustrated-guide-to-ai"
+           target="_blank" rel="noopener noreferrer"><em>The Illustrated Guide
+        to AI</em></a> by Welch Labs. The book builds it in two steps: first a
+        one-input model that separates Madrid, Paris, and Berlin using
+        <em>longitude alone</em>, then a two-input model that adds Barcelona
+        &mdash; which longitude cannot separate from Paris (their longitudes
+        are nearly identical), so <em>latitude</em> joins as a second input.
+        The model selector above switches between exactly these two models.</p>
+
+        <h3>Dataset and normalization</h3>
+        <p>Each class has 5 landmarks with raw
+        <code>[latitude, longitude]</code> coordinates. Following the book,
+        all coordinates are shifted by the center of Paris before use:
+        <code>x&#8321; = lat &minus; 48.8575</code>,
+        <code>x&#8322; = lon &minus; 2.3514</code>. The shift is a pure
+        translation &mdash; it changes no geometry, only axis values &mdash;
+        and it makes the worked examples land on round-ish numbers: Checkpoint
+        Charlie becomes x = (3.6499, 11.039), the book's worked-example point.
+        The book's 1D model is trained on <em>raw</em> longitude; it is shown
+        here in the same shifted coordinates as the rest of the app (slopes
+        unchanged, biases shifted accordingly).</p>
+
+        <h3>Model</h3>
+        <p>Each class i scores the input with an affine function &mdash;
+        <code>h&#7522; = m&#7522;x&#8322; + b&#7522;</code> in the 3-city model
+        (a line), <code>h&#7522; = m&#7522;&#8321;x&#8321; + m&#7522;&#8322;x&#8322; + b&#7522;</code>
+        in the 4-city model (a plane). Softmax normalizes the scores into
+        probabilities:</p>
+        <p><code>&#375;&#7522; = e^h&#7522; / &#931;&#2092; e^h&#2092;</code></p>
+        <p>For numerical stability the implementation subtracts max(h) before
+        exponentiating, which leaves the result unchanged but avoids overflow.
+        The predicted class is <code>argmax&#7522; &#375;&#7522;</code>, which
+        partitions the input space into the decision regions shown on the map
+        &mdash; vertical bands in the 3-city model (the score ignores
+        latitude), general regions in the 4-city model.</p>
+
+        <h3>Default parameters</h3>
+        <p><b>4 cities</b>: the weights printed in the book's figure. At
+        Checkpoint Charlie they reproduce the worked example
+        h &asymp; (&minus;9.01, 5.52, 10.28, 4.66) and
+        &#375; &asymp; (0.000, 0.009, 0.988, 0.003) &mdash; Berlin with high
+        confidence. <b>3 cities</b>: the book's trained weights (the end of its
+        training table, where accuracy reaches 1.0).</p>
+
+        <h3>Things to try</h3>
+        <ul>
+          <li>Switch to the 3-city model and drag the probe onto Barcelona's
+            grey landmarks: they are inevitably absorbed by Paris, because
+            their longitudes overlap &mdash; the whole reason the 4th city
+            needs a 2nd input.</li>
+          <li>In the 3-city model, set the three slopes to the book's initial
+            values m = (1, 0, &minus;1) and biases to 0: Madrid and Berlin tie,
+            everything is confused &mdash; then restore the trained defaults.</li>
+          <li>Drag the ring marker on the map (or click anywhere on it) and
+            watch the forward-pass diagram and the readout follow in real
+            time. Click a landmark in the dataset list to snap the probe to
+            it; the readout tells you whether the model agrees with the true
+            label.</li>
+          <li>Every plot card has a fullscreen button (bottom-right corner)
+            for a closer look at the surfaces.</li>
+          <li>Flip the sign of Berlin's m&#8323;&#8321; in the 4-city model
+            and watch its decision region swing across the map. Raise one
+            class's bias: its plane lifts, its region grows, and no boundary's
+            orientation changes &mdash; boundaries depend only on slopes.</li>
+          <li>Shrink all of one class's weights toward zero: its surface
+            flattens and its probability approaches 1/3 (or 1/4) everywhere.</li>
+        </ul>
+      </details>
+
+    </main>
+  </div>
+
+<script>
+"use strict";
+
+/* If the Plotly CDN script was blocked (offline, script-blocker, or a
+   proxy that rewrites responses and breaks the SRI check), fail loudly
+   and visibly instead of dying on a bare ReferenceError. */
+if (!window.Plotly) {
+  document.querySelector(".plots").insertAdjacentHTML("afterbegin",
+    '<p class="empty-note"><b>Plotly failed to load.</b> Check your ' +
+    "connection or any script-blocker/antivirus web filter, then reload.</p>");
+  throw new Error("Plotly failed to load from CDN");
+}
+
+/* ---------------------- Data and model ---------------------- */
+
+const CITIES = [
+  { name: "Madrid",    color: "#3b82f6" },
+  { name: "Paris",     color: "#ef4444" },
+  { name: "Berlin",    color: "#22c55e" },
+  { name: "Barcelona", color: "#a855f7" },
+];
+const GREY = "#9ca3af";
+
+/* The book's dataset (Illustrated Guide to AI, ch. 2): 5 landmarks per city
+   as [lat, lon]. Normalization is the book's: subtract the center of Paris,
+   so xLat = lat - 48.8575, xLon = lon - 2.3514. All math and plots live in
+   these shifted coordinates; raw lat/lon is display metadata only. */
+const PARIS_CENTER = { lat: 48.8575, lon: 2.3514 };
+
+const DATASET = [
+  { name: "Center of Madrid",    city: 0, lat: 40.4167, lon: -3.7033 },
+  { name: "Retiro Park",         city: 0, lat: 40.4153, lon: -3.6835 },
+  { name: "Royal Palace",        city: 0, lat: 40.4180, lon: -3.7143 },
+  { name: "Prado Museum",        city: 0, lat: 40.4138, lon: -3.6921 },
+  { name: "Puerta del Sol",      city: 0, lat: 40.4169, lon: -3.7033 },
+  { name: "Center of Paris",     city: 1, lat: 48.8575, lon:  2.3514 },
+  { name: "Eiffel Tower",        city: 1, lat: 48.8584, lon:  2.2945 },
+  { name: "Notre Dame",          city: 1, lat: 48.8530, lon:  2.3499 },
+  { name: "Louvre",              city: 1, lat: 48.8606, lon:  2.3376 },
+  { name: "Centre Pompidou",     city: 1, lat: 48.8606, lon:  2.3522 },
+  { name: "Center of Berlin",    city: 2, lat: 52.5200, lon: 13.4050 },
+  { name: "Brandenburg Gate",    city: 2, lat: 52.5163, lon: 13.3777 },
+  { name: "Museum Island",       city: 2, lat: 52.5169, lon: 13.4019 },
+  { name: "Checkpoint Charlie",  city: 2, lat: 52.5074, lon: 13.3904 },
+  { name: "Berlin Central Station", city: 2, lat: 52.5251, lon: 13.3694 },
+  { name: "Center of Barcelona", city: 3, lat: 41.3874, lon:  2.1686 },
+  { name: "Sagrada Familia",     city: 3, lat: 41.4036, lon:  2.1744 },
+  { name: "Gothic Quarter",      city: 3, lat: 41.3819, lon:  2.1773 },
+  { name: "Park Güell",          city: 3, lat: 41.4145, lon:  2.1527 },
+  { name: "Camp Nou",            city: 3, lat: 41.3809, lon:  2.1228 },
+];
+for (const d of DATASET) {
+  d.xLat = d.lat - PARIS_CENTER.lat;
+  d.xLon = d.lon - PARIS_CENTER.lon;
+}
+
+/* The two book configurations. city3: h_i = mLon*xLon + b over Madrid,
+   Paris, Berlin (defaults = the book's trained weights from its 1D training
+   table, converted from raw lon to shifted lon via b' = b + 2.3514*m).
+   city4: h_i = mLat*xLat + mLon*xLon + b over all four cities (defaults =
+   the weights printed in the book's figure). */
+const MODES = {
+  city3: { classes: [0, 1, 2] },
+  city4: { classes: [0, 1, 2, 3] },
+};
+const DEFAULTS = {
+  city3: {
+    0: { mLat: 0, mLon: -0.853, b: -1.943 },
+    1: { mLat: 0, mLon:  0.253, b:  1.202 },
+    2: { mLat: 0, mLon:  0.600, b:  0.741 },
+  },
+  city4: {
+    0: { mLat: -0.196, mLon: -0.622, b: -1.430 },
+    1: { mLat:  0.229, mLon:  0.297, b:  1.406 },
+    2: { mLat:  0.677, mLon:  0.758, b: -0.560 },
+    3: { mLat: -0.510, mLon:  0.609, b: -0.200 },
+  },
+};
+
+/* Checkpoint Charlie — the book's worked-example probe point. */
+const PROBE_DEFAULT = { xLat: 3.6499, xLon: 11.039 };
+const PLOT_OPTS = { responsive: true, displaylogo: false };
+
+/* Domain: auto-fit per axis around the dataset and the default probe,
+   padded by 2 on each side. The probe sliders take the same range. */
+const PAD = 2;
+function axisRange(vals) {
+  return [Math.min(...vals) - PAD, Math.max(...vals) + PAD];
+}
+const XLAT_RANGE = axisRange([...DATASET.map((d) => d.xLat), PROBE_DEFAULT.xLat]);
+const XLON_RANGE = axisRange([...DATASET.map((d) => d.xLon), PROBE_DEFAULT.xLon]);
+
+/* Discrete n-color colorscale for the decision-region heatmap (z in
+   0..n-1): class i occupies [i/n, (i+1)/n) of the scale, and z = i maps to
+   i/(n-1), which always lands inside its band. */
+function regionScale(classes) {
+  const n = classes.length;
+  const stops = [];
+  classes.forEach((ci, i) => {
+    stops.push([i / n, CITIES[ci].color]);
+    stops.push([(i + 1) / n - 0.0001, CITIES[ci].color]);
+  });
+  stops.push([1, CITIES[classes[n - 1]].color]);
+  return stops;
+}
+
+/* ------------------------- App state ------------------------ */
+
+const $ = (id) => document.getElementById(id);
+
+let mode = "city4";
+let paramsByCity = null;            // { cityIdx: {mLat, mLon, b} }, active mode only
+let probe = { ...PROBE_DEFAULT };   // single source of truth for the probe
+
+function resetParams() {
+  paramsByCity = {};
+  for (const ci of MODES[mode].classes) {
+    paramsByCity[ci] = { ...DEFAULTS[mode][ci] };
+  }
+}
+
+function activeClasses() { return MODES[mode].classes; }
+
+/* Scores h_i for the active classes, in active order. */
+function scoresAt(xLat, xLon) {
+  return activeClasses().map((ci) => {
+    const p = paramsByCity[ci];
+    return mode === "city4"
+      ? p.mLat * xLat + p.mLon * xLon + p.b
+      : p.mLon * xLon + p.b;
+  });
+}
+
+/* Numerically stable softmax: subtract the max before exponentiating. */
+function softmax(h) {
+  const m = Math.max(...h);
+  const e = h.map((v) => Math.exp(v - m));
+  const s = e.reduce((a, b) => a + b, 0);
+  return e.map((v) => v / s);
+}
+
+function argmax(v) {
+  let best = 0;
+  for (let i = 1; i < v.length; i++) if (v[i] > v[best]) best = i;
+  return best;
+}
+
+function linspace(a, b, n) {
+  const out = new Array(n);
+  const step = (b - a) / (n - 1);
+  for (let i = 0; i < n; i++) out[i] = a + step * i;
+  return out;
+}
+
+function clamp(v, range) {
+  return Math.min(range[1], Math.max(range[0], v));
+}
+
+function fmt(x, d = 3) {
+  return Number.isFinite(x) ? x.toFixed(d) : "overflow";
+}
+
+/* -------------------------- Panels -------------------------- */
+
+const PARAM_META = {
+  mLat: { label: "m (lat)",  min: -2, max: 2, step: 0.005, digits: 3 },
+  mLon: { label: "m (lon)",  min: -2, max: 2, step: 0.005, digits: 3 },
+  b:    { label: "b",        min: -5, max: 5, step: 0.01,  digits: 2 },
+};
+
+function paramKeys() { return mode === "city4" ? ["mLat", "mLon", "b"] : ["mLon", "b"]; }
+
+/* Rebuild the parameter row for the active mode: one card per class,
+   sliders + editable number inputs bound to paramsByCity. */
+function buildParamPanel() {
+  const row = $("paramRow");
+  let html = "";
+  for (const ci of activeClasses()) {
+    html += `<div class="param-card" style="--c:${CITIES[ci].color}">` +
+            `<h2>${CITIES[ci].name}</h2>`;
+    for (const key of paramKeys()) {
+      const meta = PARAM_META[key];
+      const id = `p${ci}_${key}`;
+      const v = paramsByCity[ci][key];
+      html += `<div class="control">` +
+        `<label for="${id}">${meta.label} <span class="val">` +
+        `<input type="number" id="${id}N" min="${meta.min}" max="${meta.max}" step="${meta.step}" value="${v}">` +
+        `</span></label>` +
+        `<input type="range" id="${id}" data-city="${ci}" data-key="${key}" ` +
+        `min="${meta.min}" max="${meta.max}" step="${meta.step}" value="${v}">` +
+        `</div>`;
+    }
+    html += `</div>`;
+  }
+  row.innerHTML = html;
+}
+
+/* Event delegation for the whole parameter row. */
+$("paramRow").addEventListener("input", (ev) => {
+  const el = ev.target;
+  const isRange = el.type === "range";
+  const isNum = el.type === "number" && el.id.endsWith("N");
+  if (!isRange && !isNum) return;
+  const base = isNum ? el.id.slice(0, -1) : el.id;
+  const slider = $(base);
+  const ci = +slider.dataset.city, key = slider.dataset.key;
+  const v = parseFloat(el.value);
+  if (!Number.isFinite(v)) return;
+  paramsByCity[ci][key] = v;
+  if (isRange) $(base + "N").value = v;
+  else slider.value = v;
+  scheduleRecompute();
+});
+
+/* Dataset picker list, grouped by city. */
+function buildDataList() {
+  let html = "";
+  CITIES.forEach((c, ci) => {
+    html += `<div class="data-city" data-city="${ci}">` +
+            `<h3 style="color:${c.color}">${c.name}</h3><ul>`;
+    DATASET.forEach((d, idx) => {
+      if (d.city !== ci) return;
+      html += `<li data-idx="${idx}">${d.name} <span>${d.lat.toFixed(4)}, ${d.lon.toFixed(4)}</span></li>`;
+    });
+    html += `</ul></div>`;
+  });
+  $("dataList").innerHTML = html;
+}
+
+$("dataList").addEventListener("click", (ev) => {
+  const li = ev.target.closest("li");
+  if (!li) return;
+  const d = DATASET[+li.dataset.idx];
+  probe = { xLat: d.xLat, xLon: d.xLon };
+  updateProbe();
+});
+
+/* -------------------------- Map ----------------------------- */
+
+/* Trace-order contract for the map:
+     0 = decision-region heatmap, 1 = landmark markers, 2 = probe ring
+   updateProbe() restyles trace 2 by that fixed index. */
+function mapGrid() {
+  const n = 60;
+  const xs = linspace(XLON_RANGE[0], XLON_RANGE[1], n);
+  const ys = linspace(XLAT_RANGE[0], XLAT_RANGE[1], n);
+  const z = ys.map((xLat) => xs.map((xLon) => argmax(scoresAt(xLat, xLon))));
+  return { xs, ys, z };
+}
+
+/* Parameter-only update: swap the region grid and the probe ring in
+   place — cheaper than a full rebuild of the plot. */
+function restyleMap() {
+  Plotly.restyle("mapPlot", { z: [mapGrid().z] }, [0]);
+  Plotly.restyle("mapPlot", { x: [[probe.xLon]], y: [[probe.xLat]] }, [2]);
+}
+
+function drawMap() {
+  const classes = activeClasses();
+  const { xs, ys, z } = mapGrid();
+
+  const data = [
+    { type: "heatmap", x: xs, y: ys, z, zmin: 0, zmax: classes.length - 1,
+      colorscale: regionScale(classes), opacity: 0.35, showscale: false,
+      hovertemplate: "x₂=%{x:.2f}<br>x₁=%{y:.2f}<extra></extra>" },
+    { x: DATASET.map((d) => d.xLon), y: DATASET.map((d) => d.xLat),
+      mode: "markers", name: "landmarks",
+      text: DATASET.map((d) =>
+        `${d.name} — ${CITIES[d.city].name} (${d.lat.toFixed(4)}, ${d.lon.toFixed(4)})`),
+      marker: { size: 9,
+                color: DATASET.map((d) => classes.includes(d.city) ? CITIES[d.city].color : GREY),
+                line: { color: "#0e1420", width: 1 } },
+      hovertemplate: "%{text}<extra></extra>" },
+    { x: [probe.xLon], y: [probe.xLat], mode: "markers", name: "probe",
+      marker: { size: 20, symbol: "circle-open", color: "#0e1420",
+                line: { color: "#0e1420", width: 3 } },
+      hoverinfo: "skip" },
+  ];
+
+  Plotly.react("mapPlot", data, {
+    title: { text: "Decision regions — argmax ŷ",
+             subtitle: { text: "click anywhere, or drag the probe ring" } },
+    xaxis: { title: mode === "city4" ? "x₂ = lon − 2.3514" : "x = lon − 2.3514",
+             range: XLON_RANGE },
+    yaxis: { title: "x₁ = lat − 48.8575", range: XLAT_RANGE },
+    /* Plotly's own drag-to-zoom would fight the custom probe drag. */
+    dragmode: false,
+    showlegend: false,
+    margin: { t: 55, b: 55, l: 55, r: 20 },
+    uirevision: "map",
+  }, PLOT_OPTS);
+}
+
+/* --------------------- H and Ŷ view plots -------------------- */
+
+/* Trace-order contract for each view plot:
+     0..n-1 = one surface/line per active class,
+     n      = vertical line at the probe position,
+     n+1    = small per-class markers where the probe column meets each
+              surface/line,
+     n+2    = marker on the top surface/line (the winning class)
+   updateProbe() restyles traces n..n+2 by those fixed indices. */
+
+/* z span of the last computed grid per view kind — the vertical probe
+   line stretches across it. ŷ is fixed [0, 1]; h is auto-fit +6%. */
+const gridZ = { h: [0, 1], y: [0, 1] };
+
+/* Coarser than before: h surfaces are exact planes, so 30x30 loses no
+   shape, and opaque surfaces render much faster than translucent ones. */
+const VIEW_GRID_N = 30;
+
+/* Evaluate h (and softmax once per point) over a grid; returns one z
+   matrix per active class plus the overall min/max. */
+function viewGrid(kind, xs, ys) {
+  const classes = activeClasses();
+  const zs = classes.map(() => []);
+  let mn = Infinity, mx = -Infinity;
+  for (const xLat of ys) {
+    const rows = classes.map(() => []);
+    for (const xLon of xs) {
+      const h = scoresAt(xLat, xLon);
+      const vals = kind === "h" ? h : softmax(h);
+      vals.forEach((v, i) => {
+        rows[i].push(v);
+        if (v < mn) mn = v;
+        if (v > mx) mx = v;
+      });
+    }
+    rows.forEach((r, i) => zs[i].push(r));
+  }
+  return { zs, mn, mx };
+}
+
+function fitGridZ(kind, g) {
+  const pad = (g.mx - g.mn) * 0.06 || 1;
+  gridZ[kind] = kind === "y" ? [0, 1] : [g.mn - pad, g.mx + pad];
+}
+
+function probeLineTrace(zSpan) {
+  return mode === "city4"
+    ? { type: "scatter3d", mode: "lines", name: "probe",
+        x: [probe.xLon, probe.xLon], y: [probe.xLat, probe.xLat],
+        z: [zSpan[0], zSpan[1]],
+        line: { color: "#0e1420", width: 5 }, hoverinfo: "skip" }
+    : { mode: "lines", name: "probe",
+        x: [probe.xLon, probe.xLon], y: [zSpan[0], zSpan[1]],
+        line: { color: "#0e1420", width: 2, dash: "dash" },
+        hoverinfo: "skip" };
+}
+
+/* Small class-colored markers where the probe column pierces each
+   surface/line — these carry the actual h_i / ŷ_i values. */
+function probePointsTrace(kind, h, yhat) {
+  const classes = activeClasses();
+  const vals = kind === "h" ? h : yhat;
+  const colors = classes.map((ci) => CITIES[ci].color);
+  return mode === "city4"
+    ? { type: "scatter3d", mode: "markers", name: "probe points",
+        x: Array(classes.length).fill(probe.xLon),
+        y: Array(classes.length).fill(probe.xLat),
+        z: vals.slice(),
+        marker: { size: 5, color: colors,
+                  line: { color: "#0e1420", width: 1 } },
+        hoverinfo: "skip" }
+    : { mode: "markers", name: "probe points",
+        x: Array(classes.length).fill(probe.xLon),
+        y: vals.slice(),
+        marker: { size: 8, color: colors,
+                  line: { color: "#0e1420", width: 1 } },
+        hoverinfo: "skip" };
+}
+
+function probeTopTrace(kind, h, yhat, predIdx) {
+  const top = kind === "h" ? h[predIdx] : yhat[predIdx];
+  const color = CITIES[activeClasses()[predIdx]].color;
+  return mode === "city4"
+    ? { type: "scatter3d", mode: "markers", name: "top",
+        x: [probe.xLon], y: [probe.xLat], z: [top],
+        marker: { size: 7, color, line: { color: "#0e1420", width: 1.5 } },
+        hoverinfo: "skip" }
+    : { mode: "markers", name: "top",
+        x: [probe.xLon], y: [top],
+        marker: { size: 10, color, line: { color: "#0e1420", width: 1.5 } },
+        hoverinfo: "skip" };
+}
+
+function drawView(kind) {
+  const classes = activeClasses();
+  const div = kind === "h" ? "hPlot" : "yPlot";
+  const title = kind === "h" ? "Scores h — before softmax"
+                             : "Probabilities ŷ — after softmax";
+  const h = scoresAt(probe.xLat, probe.xLon);
+  const yhat = softmax(h);
+  const pred = argmax(h);
+
+  if (mode === "city4") {
+    const xs = linspace(XLON_RANGE[0], XLON_RANGE[1], VIEW_GRID_N);
+    const ys = linspace(XLAT_RANGE[0], XLAT_RANGE[1], VIEW_GRID_N);
+    const g = viewGrid(kind, xs, ys);
+    fitGridZ(kind, g);
+
+    const data = g.zs.map((z, i) => ({
+      type: "surface", x: xs, y: ys, z,
+      name: CITIES[classes[i]].name, showscale: false,
+      /* Mostly opaque: Plotly blends multiple translucent surfaces in
+         draw order rather than depth order, so going lower than ~0.9
+         visibly tints the scene with the last class's color from a top
+         view. 0.9 keeps a hint of see-through with negligible tint. */
+      opacity: 1.0,
+      colorscale: [[0, CITIES[classes[i]].color], [1, CITIES[classes[i]].color]],
+    }));
+    data.push(probeLineTrace(gridZ[kind]));
+    data.push(probePointsTrace(kind, h, yhat));
+    data.push(probeTopTrace(kind, h, yhat, pred));
+
+    Plotly.react(div, data, {
+      title: { text: title },
+      scene: {
+        xaxis: { title: "x₂ (lon)", range: XLON_RANGE },
+        yaxis: { title: "x₁ (lat)", range: XLAT_RANGE },
+        zaxis: kind === "y" ? { title: "ŷ", range: [0, 1] }
+                            : { title: "h", range: gridZ.h },
+      },
+      showlegend: false,
+      margin: { t: 45, b: 20, l: 0, r: 0 },
+      uirevision: `view-${kind}`,
+    }, PLOT_OPTS);
+  } else {
+    /* 3-city model: lines over longitude. */
+    const ts = linspace(XLON_RANGE[0], XLON_RANGE[1], 200);
+    const g = viewGrid(kind, ts, [0]);
+    fitGridZ(kind, g);
+
+    const data = g.zs.map((rows, i) => ({
+      x: ts, y: rows[0], mode: "lines", name: CITIES[classes[i]].name,
+      line: { color: CITIES[classes[i]].color, width: 2.5 },
+    }));
+    data.push(probeLineTrace(gridZ[kind]));
+    data.push(probePointsTrace(kind, h, yhat));
+    data.push(probeTopTrace(kind, h, yhat, pred));
+
+    Plotly.react(div, data, {
+      title: { text: title },
+      xaxis: { title: "x = lon − 2.3514", range: XLON_RANGE },
+      yaxis: kind === "y" ? { title: "ŷ", range: [0, 1] }
+                          : { title: "h", range: gridZ.h },
+      showlegend: false,
+      margin: { t: 55, b: 55, l: 55, r: 20 },
+      uirevision: `view-${kind}`,
+    }, PLOT_OPTS);
+  }
+}
+
+/* Parameter-only update: build ONE batched data update per view —
+   surfaces/lines AND probe traces together — and apply data + layout in
+   a single Plotly.update call, i.e. a single render per plot. */
+function viewTracesUpdate(kind) {
+  const classes = activeClasses();
+  const nC = classes.length;
+  const ps = probeState();
+  const vals = kind === "h" ? ps.h : ps.yhat;
+  const traces = classes.map((_, i) => i).concat([nC, nC + 1, nC + 2]);
+  if (mode === "city4") {
+    const xs = linspace(XLON_RANGE[0], XLON_RANGE[1], VIEW_GRID_N);
+    const ys = linspace(XLAT_RANGE[0], XLAT_RANGE[1], VIEW_GRID_N);
+    const g = viewGrid(kind, xs, ys);
+    fitGridZ(kind, g);
+    return {
+      data: {
+        x: [...Array(nC).fill(xs), [probe.xLon, probe.xLon], Array(nC).fill(probe.xLon), [probe.xLon]],
+        y: [...Array(nC).fill(ys), [probe.xLat, probe.xLat], Array(nC).fill(probe.xLat), [probe.xLat]],
+        z: [...g.zs, [gridZ[kind][0], gridZ[kind][1]], vals.slice(), [vals[ps.pred]]],
+      },
+      layout: kind === "h" ? { "scene.zaxis.range": gridZ.h } : {},
+      traces,
+      topColor: CITIES[classes[ps.pred]].color,
+    };
+  }
+  const ts = linspace(XLON_RANGE[0], XLON_RANGE[1], 200);
+  const g = viewGrid(kind, ts, [0]);
+  fitGridZ(kind, g);
+  return {
+    data: {
+      x: [...Array(nC).fill(ts), [probe.xLon, probe.xLon], Array(nC).fill(probe.xLon), [probe.xLon]],
+      y: [...g.zs.map((rows) => rows[0]), [gridZ[kind][0], gridZ[kind][1]], vals.slice(), [vals[ps.pred]]],
+    },
+    layout: kind === "h" ? { "yaxis.range": gridZ.h } : {},
+    traces,
+    topColor: CITIES[classes[ps.pred]].color,
+  };
+}
+
+function applyViewUpdate(kind) {
+  const div = kind === "h" ? "hPlot" : "yPlot";
+  const u = viewTracesUpdate(kind);
+  Plotly.update(div, u.data, u.layout, u.traces);
+  restyleTopColor(kind, div, u.topColor);
+}
+
+/* ------------------- Forward-pass SVG diagram ----------------- */
+
+/* Rebuild the small inline SVG every render, parameterized by mode:
+   city4 = 2 inputs → 4 hidden → softmax → 4 outputs,
+   city3 = 1 input (xLon) → 3 hidden → softmax → 3 outputs.
+   Edge stroke width is proportional to |m| and edges carry the class color. */
+function renderDiagram(h, yhat, predIdx) {
+  const classes = activeClasses();
+  const nC = classes.length;
+  const is4 = mode === "city4";
+  const W = 560, H = 420;
+  const inX = 70, hidX = 250, outX = 550;
+  const inY = is4 ? [140, 280] : [210];
+  const hidY = is4 ? [75, 165, 255, 345] : [105, 210, 315];
+  const boxX = 350, boxW = 84, boxY = 140, boxH = 140;
+  let s = "";
+
+  /* Edges: inputs -> hidden, labeled with the relevant slope. */
+  for (let j = 0; j < inY.length; j++) {
+    for (let i = 0; i < nC; i++) {
+      const p = paramsByCity[classes[i]];
+      const m = is4 ? (j === 0 ? p.mLat : p.mLon) : p.mLon;
+      const w = 1 + 2.2 * Math.min(Math.abs(m), 2);
+      const x1 = inX + 24, y1 = inY[j], x2 = hidX - 24, y2 = hidY[i];
+      const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+      s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${CITIES[classes[i]].color}" stroke-width="${w.toFixed(1)}" opacity="0.55"/>`;
+      s += `<text x="${mx}" y="${my - 3}" font-size="9" fill="${CITIES[classes[i]].color}" text-anchor="middle">${fmt(m, 3)}</text>`;
+    }
+  }
+  /* Edges: hidden -> softmax box -> outputs. */
+  for (let i = 0; i < nC; i++) {
+    s += `<line x1="${hidX + 24}" y1="${hidY[i]}" x2="${boxX}" y2="${boxY + boxH / 2}" stroke="${CITIES[classes[i]].color}" stroke-width="1.4" opacity="0.7"/>`;
+    s += `<line x1="${boxX + boxW}" y1="${boxY + boxH / 2}" x2="${outX - 4}" y2="${hidY[i]}" stroke="${CITIES[classes[i]].color}" stroke-width="1.4" opacity="0.7"/>`;
+  }
+
+  /* Input nodes show the current probe coordinates. */
+  const inputs = is4
+    ? [{ label: "x₁", sub: "lat − 48.8575", val: probe.xLat },
+       { label: "x₂", sub: "lon − 2.3514",  val: probe.xLon }]
+    : [{ label: "x",  sub: "lon − 2.3514",  val: probe.xLon }];
+  for (let j = 0; j < inputs.length; j++) {
+    s += `<circle cx="${inX}" cy="${inY[j]}" r="24" fill="#ffffff" stroke="#0e1420" stroke-width="1.5"/>`;
+    s += `<text x="${inX}" y="${inY[j] + 4}" font-size="11" text-anchor="middle">${fmt(inputs[j].val, 2)}</text>`;
+    s += `<text x="${inX}" y="${inY[j] - 33}" font-size="13" font-weight="600" text-anchor="middle">${inputs[j].label}</text>`;
+    s += `<text x="${inX}" y="${inY[j] + 42}" font-size="8" fill="#5d6b7e" text-anchor="middle">${inputs[j].sub}</text>`;
+  }
+
+  /* Hidden nodes show b_i inside and h_i below. */
+  for (let i = 0; i < nC; i++) {
+    s += `<circle cx="${hidX}" cy="${hidY[i]}" r="22" fill="#ffffff" stroke="${CITIES[classes[i]].color}" stroke-width="2.5"/>`;
+    s += `<text x="${hidX}" y="${hidY[i] + 4}" font-size="10" text-anchor="middle">${fmt(paramsByCity[classes[i]].b, 2)}</text>`;
+    s += `<text x="${hidX}" y="${hidY[i] + 36}" font-size="10" text-anchor="middle" fill="#5d6b7e">h${i + 1} = ${fmt(h[i], 2)}</text>`;
+  }
+
+  /* Softmax box. */
+  s += `<rect x="${boxX}" y="${boxY}" width="${boxW}" height="${boxH}" rx="10" fill="#eef0fe" stroke="#4f46e5" stroke-width="1.5"/>`;
+  s += `<text x="${boxX + boxW / 2}" y="${boxY + boxH / 2 - 8}" font-size="12" font-weight="600" text-anchor="middle" fill="#4f46e5">softmax</text>`;
+  s += `<text x="${boxX + boxW / 2}" y="${boxY + boxH / 2 + 10}" font-size="9" text-anchor="middle" fill="#4f46e5">e^hᵢ / Σ e^hⱼ</text>`;
+
+  /* Output column: ŷ_i + city name, predicted class bolded. */
+  for (let i = 0; i < nC; i++) {
+    const bold = i === predIdx ? ' font-weight="700"' : "";
+    s += `<text x="${outX}" y="${hidY[i] + 4}" font-size="12" text-anchor="end" fill="${CITIES[classes[i]].color}"${bold}>${CITIES[classes[i]].name} ${fmt(yhat[i], 3)}</text>`;
+  }
+
+  $("diagram").innerHTML =
+    `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Forward pass diagram">${s}</svg>`;
+}
+
+/* --------------------- Readout and dataset -------------------- */
+
+const NEAR_EPS = 0.2;
+function nearestLandmark() {
+  let best = null;
+  DATASET.forEach((d, idx) => {
+    const dist = Math.hypot(d.xLat - probe.xLat, d.xLon - probe.xLon);
+    if (dist < NEAR_EPS && (!best || dist < best.dist)) best = { idx, dist };
+  });
+  return best;
+}
+
+function updateReadout(h, yhat, predIdx) {
+  const classes = activeClasses();
+  $("readH").textContent = `h = (${h.map((v) => fmt(v, 3)).join(", ")})`;
+  $("readY").textContent = `ŷ = (${yhat.map((v) => fmt(v, 3)).join(", ")})`;
+  const predCity = classes[predIdx];
+  let txt = `Predicted: ${CITIES[predCity].name}`;
+  const near = nearestLandmark();
+  if (near) {
+    const d = DATASET[near.idx];
+    txt += d.city === predCity
+      ? ` — ${d.name} ✓`
+      : ` — ${d.name} is ${CITIES[d.city].name} ✗`;
+  }
+  const el = $("readPred");
+  el.textContent = txt;
+  el.style.setProperty("--pill-color", CITIES[predCity].color);
+}
+
+function highlightDataset() {
+  const near = nearestLandmark();
+  for (const li of $("dataList").querySelectorAll("li")) {
+    li.classList.toggle("near", near && +li.dataset.idx === near.idx);
+  }
+}
+
+/* ---------------------- Update strategies --------------------- */
+
+/* Sync the probe controls from probe state without fighting a number
+   input the user is typing into. */
+function syncProbePanel() {
+  $("xLon").value = probe.xLon;
+  $("xLat").value = probe.xLat;
+  const nLon = $("xLonNum"), nLat = $("xLatNum");
+  if (document.activeElement !== nLon) nLon.value = fmt(probe.xLon, 2);
+  if (document.activeElement !== nLat) nLat.value = fmt(probe.xLat, 2);
+}
+
+function probeState() {
+  const h = scoresAt(probe.xLat, probe.xLon);
+  const yhat = softmax(h);
+  return { h, yhat, pred: argmax(h) };
+}
+
+/* The cheap non-plot tail shared by every update: SVG diagram, readout
+   pills, dataset highlight. */
+function probeExtras(ps) {
+  renderDiagram(ps.h, ps.yhat, ps.pred);
+  updateReadout(ps.h, ps.yhat, ps.pred);
+  highlightDataset();
+}
+
+/* The top marker's color only changes when the prediction flips — a rare
+   event during a drag, so it earns its own (usually skipped) restyle. */
+const lastTopColor = { h: null, y: null };
+
+function restyleTopColor(kind, div, color) {
+  if (color === lastTopColor[kind]) return;
+  lastTopColor[kind] = color;
+  Plotly.restyle(div, { "marker.color": [color] }, [activeClasses().length + 2]);
+}
+
+/* Restyle only the probe traces of one view (line n, points n+1, top
+   n+2) in a single Plotly call — a single render per plot. */
+function restyleViewProbe(kind) {
+  const div = kind === "h" ? "hPlot" : "yPlot";
+  const classes = activeClasses();
+  const nC = classes.length;
+  const ps = probeState();
+  const vals = kind === "h" ? ps.h : ps.yhat;
+  const topColor = CITIES[classes[ps.pred]].color;
+  let data;
+  if (mode === "city4") {
+    data = {
+      x: [[probe.xLon, probe.xLon], Array(nC).fill(probe.xLon), [probe.xLon]],
+      y: [[probe.xLat, probe.xLat], Array(nC).fill(probe.xLat), [probe.xLat]],
+      z: [[gridZ[kind][0], gridZ[kind][1]], vals.slice(), [vals[ps.pred]]],
+    };
+  } else {
+    data = {
+      x: [[probe.xLon, probe.xLon], Array(nC).fill(probe.xLon), [probe.xLon]],
+      y: [[gridZ[kind][0], gridZ[kind][1]], vals.slice(), [vals[ps.pred]]],
+    };
+  }
+  Plotly.restyle(div, data, [nC, nC + 1, nC + 2]);
+  restyleTopColor(kind, div, topColor);
+}
+
+/* Fast path: only the probe moved — one restyle per plot, no grid
+   recomputation. */
+function updateProbe() {
+  probe.xLat = clamp(probe.xLat, XLAT_RANGE);
+  probe.xLon = clamp(probe.xLon, XLON_RANGE);
+  syncProbePanel();
+  const ps = probeState();
+  Plotly.restyle("mapPlot", { x: [[probe.xLon]], y: [[probe.xLat]] }, [2]);
+  restyleViewProbe("h");
+  restyleViewProbe("y");
+  probeExtras(ps);
+}
+
+/* Coalesce high-frequency probe moves (probe slider drags, map drags) to
+   ~25 updates/s, so a burst of input events costs one render round. */
+let lastProbeUpdate = 0;
+let probeTimer = null;
+function scheduleProbeUpdate() {
+  const now = Date.now();
+  const wait = 40 - (now - lastProbeUpdate);
+  if (wait <= 0) {
+    clearTimeout(probeTimer);
+    probeTimer = null;
+    lastProbeUpdate = now;
+    updateProbe();
+  } else if (!probeTimer) {
+    probeTimer = setTimeout(() => {
+      probeTimer = null;
+      lastProbeUpdate = Date.now();
+      updateProbe();
+    }, wait);
+  }
+}
+
+/* Slow path: a parameter changed — every plot gets ONE batched update
+   (data + layout in the same call = one render per plot). Only a mode
+   switch changes the trace structure and needs full rebuilds (uirevision
+   keeps the 3D camera angle across both). */
+let drawnMode = null;
+function recompute() {
+  if (drawnMode !== mode) {
+    drawnMode = mode;
+    lastTopColor.h = lastTopColor.y = null;
+    drawMap();
+    drawView("h");
+    drawView("y");
+  } else {
+    restyleMap();
+    applyViewUpdate("h");
+    applyViewUpdate("y");
+  }
+  probeExtras(probeState());
+}
+
+/* Throttle, not debounce: a plain debounce never fires while a slider is
+   being dragged continuously. ~7 updates/s is the most the WebGL scenes
+   absorb without visible tearing. */
+let lastRecompute = 0;
+let recomputeTimer = null;
+function scheduleRecompute() {
+  const now = Date.now();
+  const wait = 150 - (now - lastRecompute);
+  if (wait <= 0) {
+    clearTimeout(recomputeTimer);
+    recomputeTimer = null;
+    lastRecompute = now;
+    recompute();
+  } else if (!recomputeTimer) {
+    recomputeTimer = setTimeout(() => {
+      recomputeTimer = null;
+      lastRecompute = Date.now();
+      recompute();
+    }, wait);
+  }
+}
+
+/* -------------------------- Events -------------------------- */
+
+/* Probe controls: sliders fire continuously while dragged, so they go
+   through the coalescing scheduler; number inputs are discrete and get
+   the immediate path. */
+$("xLon").addEventListener("input", () => { probe.xLon = +$("xLon").value; scheduleProbeUpdate(); });
+$("xLat").addEventListener("input", () => { probe.xLat = +$("xLat").value; scheduleProbeUpdate(); });
+$("xLonNum").addEventListener("input", () => {
+  const v = parseFloat($("xLonNum").value);
+  if (Number.isFinite(v)) { probe.xLon = v; updateProbe(); }
+});
+$("xLatNum").addEventListener("input", () => {
+  const v = parseFloat($("xLatNum").value);
+  if (Number.isFinite(v)) { probe.xLat = v; updateProbe(); }
+});
+
+/* Mode switch: reset parameters to the new mode's defaults, rebuild the
+   parameter panel, hide/show the latitude probe control, re-render. */
+for (const id of ["mode3", "mode4"]) {
+  $(id).addEventListener("change", (ev) => {
+    if (!ev.target.checked) return;
+    mode = ev.target.value;
+    resetParams();
+    buildParamPanel();
+    $("xLatCtl").style.display = mode === "city4" ? "" : "none";
+    $("dataPicker").classList.toggle("inactive", mode === "city3");
+    recompute();
+  });
+}
+
+/* Reset restores the active mode's defaults and the book's probe point. */
+$("reset").addEventListener("click", () => {
+  clearTimeout(recomputeTimer);
+  clearTimeout(probeTimer);
+  resetParams();
+  buildParamPanel();
+  probe = { ...PROBE_DEFAULT };
+  recompute();
+});
+
+/* Fullscreen: one button per plot card. Plotly needs an explicit resize
+   because entering fullscreen is not a window resize. */
+for (const btn of document.querySelectorAll(".fs-btn")) {
+  btn.addEventListener("click", () => {
+    const card = btn.closest(".plot-card");
+    if (document.fullscreenElement) document.exitFullscreen();
+    else card.requestFullscreen();
+  });
+}
+document.addEventListener("fullscreenchange", () => {
+  for (const id of ["mapPlot", "hPlot", "yPlot"]) {
+    const el = $(id);
+    if (el && el.data) Plotly.Plots.resize(el);
+  }
+});
+
+/* Map: click anywhere to move the probe; mousedown near the probe ring
+   starts a true drag. The drag converts pixels <-> data via Plotly's
+   internal axis d2p/p2d helpers, guarded in try/catch — if those
+   internals ever go missing, click-to-move keeps working. */
+function attachMapHandlers() {
+  const gd = $("mapPlot");
+  let dragging = false;
+  let dragMoved = false;
+
+  function eventToData(ev) {
+    const xa = gd._fullLayout.xaxis, ya = gd._fullLayout.yaxis;
+    const bb = gd.getBoundingClientRect();
+    return {
+      px: ev.clientX - bb.left - xa._offset,
+      py: ev.clientY - bb.top - ya._offset,
+      xa, ya,
+    };
+  }
+
+  gd.addEventListener("mousedown", (ev) => {
+    try {
+      const { px, py, xa, ya } = eventToData(ev);
+      const cx = xa.d2p(probe.xLon), cy = ya.d2p(probe.xLat);
+      if (Math.hypot(px - cx, py - cy) <= 15) {
+        dragging = true;
+        dragMoved = false;
+        ev.preventDefault();
+      }
+    } catch (err) { /* internals missing — click-to-move still works */ }
+  });
+
+  window.addEventListener("mousemove", (ev) => {
+    if (!dragging) return;
+    try {
+      const { px, py, xa, ya } = eventToData(ev);
+      probe.xLon = clamp(xa.p2d(px), XLON_RANGE);
+      probe.xLat = clamp(ya.p2d(py), XLAT_RANGE);
+      dragMoved = true;
+      scheduleProbeUpdate();
+    } catch (err) {
+      dragging = false;
+    }
+  });
+
+  window.addEventListener("mouseup", () => { dragging = false; });
+
+  gd.on("plotly_click", (ev) => {
+    /* Swallow the click that follows a real drag. */
+    if (dragMoved) { dragMoved = false; return; }
+    const pt = ev.points && ev.points[0];
+    if (!pt) return;
+    probe.xLon = clamp(pt.x, XLON_RANGE);
+    probe.xLat = clamp(pt.y, XLAT_RANGE);
+    updateProbe();
+  });
+}
+
+/* --------------------------- Init ---------------------------- */
+
+$("xLon").min = XLON_RANGE[0]; $("xLon").max = XLON_RANGE[1];
+$("xLonNum").min = XLON_RANGE[0]; $("xLonNum").max = XLON_RANGE[1];
+$("xLat").min = XLAT_RANGE[0]; $("xLat").max = XLAT_RANGE[1];
+$("xLatNum").min = XLAT_RANGE[0]; $("xLatNum").max = XLAT_RANGE[1];
+
+resetParams();
+buildParamPanel();
+buildDataList();
+recompute();
+attachMapHandlers();
+</script>
+</body>
+</html>

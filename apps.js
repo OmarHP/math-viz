@@ -26,6 +26,25 @@ const APPS = [
       }
     ],
     date: "2026-07"
+  },
+  {
+    slug: "city-softmax",
+    title: "Classifying European Cities with Softmax",
+    description:
+      "The Welch Labs city classifier, two ways: Madrid/Paris/Berlin from " +
+      "longitude alone (1D), then add Barcelona and latitude (2D). Drag a " +
+      "probe across the decision-region map and watch the score lines/planes, " +
+      "softmax probabilities, and forward-pass diagram respond; every weight " +
+      "and bias is tweakable.",
+    topics: ["machine-learning", "linear-algebra"],
+    sources: [
+      {
+        type: "book",
+        name: "The Illustrated Guide to AI — Welch Labs",
+        ref: "ch. 2 Backpropagation — softmax classifier"
+      }
+    ],
+    date: "2026-07"
   }
 
   /* Next app? Copy the block above:
