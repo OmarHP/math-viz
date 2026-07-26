@@ -7,6 +7,7 @@
   <title>Classifying European Cities with Softmax · Math & AI Visualizations</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%234f46e5'/%3E%3Cpath d='M7 23 L13 15 L18 19 L25 8' stroke='white' stroke-width='2.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="../../shared/style.css">
+  <script src="./europe-110m.js"></script>
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"
           integrity="sha384-cCVCZkAjYNxaYKbM8lsArLznDF/SvMFr1jcZrvOpSTCa0W40ZAdLzHCEulnUa5i7"
           crossorigin="anonymous"></script>
@@ -531,6 +532,36 @@ const GREY = "#9ca3af";
    plots live in these shifted coordinates; raw lat/lon is display metadata. */
 const PARIS_CENTER = { lat: 48.8575, lon: 2.3514 };
 
+/* Convert the bundled Natural Earth polygons to one lightweight Plotly
+   line path in the model's Paris-centered coordinate system. */
+function shiftedEuropeBoundaries(geojson) {
+  const x = [], y = [];
+  if (!geojson || !Array.isArray(geojson.features)) return { x, y };
+
+  function appendRing(ring) {
+    for (const point of ring) {
+      x.push(point[0] - PARIS_CENTER.lon);
+      y.push(point[1] - PARIS_CENTER.lat);
+    }
+    x.push(null);
+    y.push(null);
+  }
+
+  for (const feature of geojson.features) {
+    const geometry = feature.geometry;
+    if (!geometry) continue;
+    const polygons = geometry.type === "Polygon"
+      ? [geometry.coordinates]
+      : geometry.type === "MultiPolygon" ? geometry.coordinates : [];
+    for (const polygon of polygons) {
+      for (const ring of polygon) appendRing(ring);
+    }
+  }
+  return { x, y };
+}
+
+const EUROPE_BOUNDARIES = shiftedEuropeBoundaries(window.EUROPE_GEOJSON);
+
 const DATASET = [
   { name: "Center of Madrid",    city: 0, lat: 40.4167, lon: -3.7033 },
   { name: "Retiro Park",         city: 0, lat: 40.4153, lon: -3.6835 },
@@ -743,8 +774,15 @@ $("dataList").addEventListener("click", (ev) => {
 /* -------------------------- Map ----------------------------- */
 
 /* Trace-order contract for the map:
-     0 = decision-region heatmap, 1 = landmark markers, 2 = probe ring
-   updateProbe() restyles trace 2 by that fixed index. */
+     0 = decision regions, 1 = Europe boundaries,
+     2 = landmark markers, 3 = probe ring. */
+const MAP_TRACE = Object.freeze({
+  regions: 0,
+  boundaries: 1,
+  landmarks: 2,
+  probe: 3,
+});
+
 function mapGrid() {
   const n = 60;
   const xs = linspace(XLON_RANGE[0], XLON_RANGE[1], n);
@@ -756,7 +794,7 @@ function mapGrid() {
 /* Parameter-only update: only the decision regions changed. The probe
    ring is handled exclusively by the probe-update path. */
 function restyleMap() {
-  Plotly.restyle("mapPlot", { z: [mapGrid().z] }, [0]);
+  Plotly.restyle("mapPlot", { z: [mapGrid().z] }, [MAP_TRACE.regions]);
 }
 
 function drawMap() {
@@ -767,6 +805,10 @@ function drawMap() {
     { type: "heatmap", x: xs, y: ys, z, zmin: 0, zmax: classes.length - 1,
       colorscale: regionScale(classes), opacity: 0.35, showscale: false,
       hovertemplate: "x₁=%{x:.2f}<br>x₂=%{y:.2f}<extra></extra>" },
+    { x: EUROPE_BOUNDARIES.x, y: EUROPE_BOUNDARIES.y,
+      mode: "lines", name: "Europe boundaries",
+      line: { color: "rgba(71, 85, 105, 0.62)", width: 1 },
+      hoverinfo: "skip", showlegend: false },
     { x: DATASET.map((d) => d.xLon), y: DATASET.map((d) => d.xLat),
       mode: "markers", name: "landmarks",
       text: DATASET.map((d) =>
@@ -1180,7 +1222,8 @@ function updateProbe() {
   probe.xLon = clamp(probe.xLon, XLON_RANGE);
   syncProbePanel();
   const ps = probeState();
-  Plotly.restyle("mapPlot", { x: [[probe.xLon]], y: [[probe.xLat]] }, [2]);
+  Plotly.restyle("mapPlot", { x: [[probe.xLon]], y: [[probe.xLat]] },
+                 [MAP_TRACE.probe]);
   restyleViewProbe("h", ps);
   restyleViewProbe("y", ps);
   probeExtras(ps);
