@@ -11,11 +11,7 @@
           integrity="sha384-cCVCZkAjYNxaYKbM8lsArLznDF/SvMFr1jcZrvOpSTCa0W40ZAdLzHCEulnUa5i7"
           crossorigin="anonymous"></script>
   <style>
-    /* App-specific series colors — shared/style.css stays app-agnostic. */
-    .pill.mse { --pill-color: #4f46e5; }
-    .pill.mae { --pill-color: #ea580c; }
-
-    /* This app puts its step slider inline under the plots instead of in
+    /* This app puts its step slider inline above the plots instead of in
        the shared fixed bottom bar, so reclaim the clearance margin. */
     .app-layout { margin-bottom: 1.25rem; }
 
@@ -33,6 +29,21 @@
       font-variant-numeric: tabular-nums;
     }
     .step-inline input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
+
+    .fit-card { padding-bottom: 0; }
+    .fit-readout {
+      margin: 0 0.5rem;
+      padding: 0.7rem 0.35rem 0.75rem;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 0.84rem;
+      font-variant-numeric: tabular-nums;
+      text-align: center;
+    }
+    .fit-readout.is-diverging {
+      color: #b42318;
+      font-weight: 600;
+    }
 
     .data-table {
       width: 100%;
@@ -92,31 +103,31 @@
 
     <!-- ======================= Side panel ======================= -->
     <aside class="panel">
-      <h2>Parameters</h2>
+      <h2>Training setup</h2>
 
       <div class="control">
-        <label for="m0">Initial m <span class="val" id="m0Val"></span></label>
+        <label for="m0">Initial slope (m&#8320;) <span class="val" id="m0Val"></span></label>
         <input type="range" id="m0" min="-5" max="5" step="0.1" value="1">
       </div>
 
       <div class="control">
-        <label for="b0">Initial b <span class="val" id="b0Val"></span></label>
+        <label for="b0">Initial intercept (b&#8320;) <span class="val" id="b0Val"></span></label>
         <input type="range" id="b0" min="-5" max="5" step="0.1" value="0">
       </div>
 
       <div class="control">
-        <label for="lr">Learning rate &eta; <span class="val" id="lrVal"></span></label>
+        <label for="lr">Learning rate (&eta;) <span class="val" id="lrVal"></span></label>
         <input type="range" id="lr" min="0.001" max="0.5" step="0.001" value="0.1">
       </div>
 
       <div class="control">
-        <label for="epochs">Steps <span class="val" id="epochsVal"></span></label>
-        <input type="range" id="epochs" min="1" max="200" step="1" value="7">
+        <label for="epochs">Training steps <span class="val" id="epochsVal"></span></label>
+        <input type="range" id="epochs" min="1" max="80" step="1" value="7">
       </div>
 
       <button type="button" class="reset-btn" id="reset">Reset to defaults</button>
 
-      <h2>Data</h2>
+      <h2>Training data</h2>
       <table class="data-table">
         <thead>
           <tr><th>x</th><th>y</th></tr>
@@ -133,19 +144,20 @@
     <!-- ========================= Plots ========================== -->
     <main class="plots">
 
-      <div class="plot-row">
-        <div class="plot-card"><div id="fitMse" class="plot"></div></div>
-        <div class="plot-card"><div id="fitMae" class="plot"></div></div>
-      </div>
-
       <div class="plot-card step-inline">
-        <span class="step-label">Step <b id="stepVal">0</b> / <span id="stepMax">7</span></span>
+        <span class="step-label">Viewed step <b id="stepVal">0</b> / <span id="stepMax">7</span></span>
         <input type="range" id="step" min="0" max="7" step="1" value="0">
       </div>
 
-      <div class="readout">
-        <span class="pill mse" id="readMse"></span>
-        <span class="pill mae" id="readMae"></span>
+      <div class="plot-row">
+        <div class="plot-card fit-card">
+          <div id="fitMse" class="plot"></div>
+          <div class="fit-readout" id="readMse"></div>
+        </div>
+        <div class="plot-card fit-card">
+          <div id="fitMae" class="plot"></div>
+          <div class="fit-readout" id="readMae"></div>
+        </div>
       </div>
 
       <details class="about">
@@ -179,7 +191,7 @@
             regardless of how close you are, so near the optimum the run
             oscillates or freezes instead of settling.</li>
         </ul>
-        <p>The loss shown in the readout is the mean over all four points.</p>
+        <p>The loss shown in each plot footer is the mean over all four points.</p>
 
         <h3>Things to try</h3>
         <ul>
@@ -262,7 +274,12 @@ let state = null;          // { mse, mae, epochs }
 let currentStep = 0;
 
 function fmt(x, d = 3) {
-  return Number.isFinite(x) ? x.toFixed(d) : "overflow";
+  if (!Number.isFinite(x)) return "overflow";
+  const magnitude = Math.abs(x);
+  if (magnitude !== 0 && (magnitude >= 1e4 || magnitude < 10 ** -d)) {
+    return x.toExponential(Math.min(d, 3));
+  }
+  return x.toFixed(d);
 }
 
 /* -------------------------- Drawing ------------------------- */
@@ -274,10 +291,42 @@ function fmt(x, d = 3) {
 const FIT_DIV = { mse: "fitMse", mae: "fitMae" };
 const XT = [0, 5];
 
+function fittedLine(m, b) {
+  return XT.map((x) => {
+    const y = m * x + b;
+    return Number.isFinite(y) ? y : null;
+  });
+}
+
+/* Keep the axes anchored to the data so divergence does not flatten the
+   four points into an unreadable strip. Instead, explicitly mark a fit once
+   its displayed endpoints are far outside the useful y-range. */
+function fitIsDiverging(k, t) {
+  const m = state[k].m[t], b = state[k].b[t];
+  const endpoints = XT.map((x) => m * x + b);
+  return endpoints.some((y) => !Number.isFinite(y)) ||
+         Math.max(...endpoints.map(Math.abs)) > 25;
+}
+
+function divergenceAnnotations(k, t) {
+  if (!fitIsDiverging(k, t)) return [];
+  return [{
+    xref: "paper", yref: "paper", x: 0.5, y: 0.96,
+    text: "<b>Fit is diverging</b><br>line extends beyond the visible y-range",
+    showarrow: false,
+    align: "center",
+    font: { size: 11, color: "#b42318" },
+    bgcolor: "rgba(255,255,255,0.92)",
+    bordercolor: "#b42318",
+    borderwidth: 1,
+    borderpad: 4,
+  }];
+}
+
 function lineTrace(k, t) {
   const m = state[k].m[t], b = state[k].b[t];
   return {
-    x: XT, y: XT.map((x) => m * x + b),
+    x: XT, y: fittedLine(m, b),
     mode: "lines", name: `m=${fmt(m)}, b=${fmt(b)}`,
     line: { color: COLORS[k], width: 3 },
   };
@@ -299,6 +348,7 @@ function drawFit(k, t) {
     xaxis: { title: "x", range: [0, 5] },
     yaxis: { title: "y", range: [0, 11] },
     legend: { orientation: "h", y: -0.25 },
+    annotations: divergenceAnnotations(k, t),
     margin: { t: 45, b: 55, l: 55, r: 20 },
     uirevision: `fit-${k}`,
   }, PLOT_OPTS);
@@ -308,17 +358,22 @@ function drawFit(k, t) {
    edits can update just the fitted line instead of rebuilding the plot. */
 function restyleFit(k, t) {
   const m = state[k].m[t], b = state[k].b[t];
-  Plotly.restyle(FIT_DIV[k],
-    { y: [XT.map((x) => m * x + b)],
+  Plotly.update(FIT_DIV[k],
+    { y: [fittedLine(m, b)],
       name: [`m=${fmt(m)}, b=${fmt(b)}`] },
+    { annotations: divergenceAnnotations(k, t) },
     [1]);
 }
 
 function updateReadout(t) {
-  $("readMse").textContent =
-    `MSE — m = ${fmt(state.mse.m[t])}, b = ${fmt(state.mse.b[t])}, loss = ${fmt(state.mse.loss[t], 4)}`;
-  $("readMae").textContent =
-    `MAE — m = ${fmt(state.mae.m[t])}, b = ${fmt(state.mae.b[t])}, loss = ${fmt(state.mae.loss[t], 4)}`;
+  for (const k of ["mse", "mae"]) {
+    const el = $(k === "mse" ? "readMse" : "readMae");
+    const diverging = fitIsDiverging(k, t);
+    el.classList.toggle("is-diverging", diverging);
+    el.textContent = diverging
+      ? `Fit diverging — mean loss = ${fmt(state[k].loss[t], 4)}`
+      : `Mean loss = ${fmt(state[k].loss[t], 4)}`;
+  }
 }
 
 /* Fast path: only the step slider moved — restyle the fitted-line
