@@ -24,12 +24,11 @@
       margin-bottom: 1.25rem;
     }
 
-    /* Row 1: controls bar (mode, probe, dataset, reset). */
+    /* Row 1: compact model toolbar + full-width probe workspace. */
     .controls-bar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 1.5rem 2.25rem;
-      align-items: flex-start;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 1.1rem;
       background: var(--card);
       border: 1px solid var(--line);
       border-radius: var(--radius);
@@ -45,8 +44,94 @@
       letter-spacing: 0.08em;
       color: var(--muted);
     }
-    .ctl-probe { flex: 1 1 260px; min-width: 240px; }
-    .ctl-probe .control { margin-bottom: 0.7rem; }
+    .controls-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 1rem 2rem;
+      padding-bottom: 1rem;
+      border-bottom: 1px solid var(--line);
+    }
+    .ctl-mode { min-width: 0; }
+    .ctl-mode .toggle {
+      display: flex;
+      flex-wrap: wrap;
+      margin-bottom: 0.45rem;
+    }
+    .ctl-reset { margin-left: auto; }
+    .probe-heading {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 0.45rem 1rem;
+      margin-bottom: 0.85rem;
+    }
+    .probe-heading h2 { margin-bottom: 0.3rem; }
+    .origin-badge {
+      margin: 0;
+      padding: 0.25rem 0.65rem;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .probe-grid {
+      display: grid;
+      grid-template-columns:
+        repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+      gap: 0.9rem;
+    }
+    .probe-coordinate {
+      min-width: 0;
+      margin: 0 !important;
+      padding: 0.8rem 0.9rem;
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+    }
+    .probe-coordinate label {
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .probe-footer {
+      display: grid;
+      grid-template-columns:
+        repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+      gap: 0.8rem 1.5rem;
+      align-items: start;
+      margin-top: 0.9rem;
+      padding-top: 0.9rem;
+      border-top: 1px solid var(--line);
+    }
+    .probe-context, .ctl-data { min-width: 0; }
+    .probe-intro,
+    .coord-calc,
+    .mode-input-hint,
+    .coord-help {
+      color: var(--muted);
+      font-size: 0.78rem;
+    }
+    .probe-intro { margin: 0; max-width: 46rem; }
+    .coord-calc {
+      margin: 0.2rem 0 0;
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+    }
+    .mode-input-hint {
+      margin: 0;
+      font-weight: 550;
+    }
+    .coord-help { margin-top: 0.55rem; max-width: 38rem; }
+    .coord-help summary {
+      cursor: pointer;
+      color: var(--accent);
+      font-weight: 550;
+    }
+    .coord-help p { margin: 0.35rem 0 0; }
 
     /* Editable number inputs living inside the slider labels. */
     .val input[type="number"] {
@@ -188,6 +273,37 @@
     @media (max-width: 850px) {
       #hPlot, #yPlot, #mapPlot, #diagram { height: 420px; min-height: 0; }
     }
+    @media (max-width: 620px) {
+      .controls-bar { padding: 0.9rem; }
+      .controls-top { align-items: stretch; }
+      .ctl-mode, .ctl-reset { width: 100%; }
+      .ctl-reset { margin-left: 0; }
+      .ctl-mode .toggle {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        width: 100%;
+      }
+      .ctl-mode .toggle label {
+        min-height: 44px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+      }
+      .reset-btn {
+        width: 100%;
+        min-height: 44px;
+      }
+      .probe-heading { display: block; }
+      .origin-badge {
+        display: inline-block;
+        margin-top: 0.55rem;
+        white-space: normal;
+      }
+      .probe-coordinate { padding: 0.75rem; }
+      .probe-coordinate label { align-items: flex-start; }
+      .val input[type="number"] { width: 5.2rem; }
+    }
   </style>
 </head>
 <body>
@@ -210,39 +326,67 @@
 
       <!-- ================= Row 1: controls bar ================= -->
       <section class="controls-bar">
-        <div class="ctl-mode">
-          <h2>Model</h2>
-          <div class="toggle">
-            <label><input type="radio" name="mode" id="mode3" value="city3"><span>3 cities &mdash; longitude</span></label>
-            <label><input type="radio" name="mode" id="mode4" value="city4" checked><span>4 cities &mdash; + latitude</span></label>
+        <div class="controls-top">
+          <div class="ctl-mode">
+            <h2>Model</h2>
+            <div class="toggle">
+              <label><input type="radio" name="mode" id="mode3" value="city3"><span>3 cities &mdash; x&#8321; only</span></label>
+              <label><input type="radio" name="mode" id="mode4" value="city4" checked><span>4 cities &mdash; x&#8321; + x&#8322;</span></label>
+            </div>
+            <p class="hint">Switching resets parameters to that model's defaults.</p>
           </div>
-          <p class="hint">Switching resets parameters to that model's defaults.</p>
+          <div class="ctl-reset">
+            <button type="button" class="reset-btn" id="reset">Reset to defaults</button>
+          </div>
         </div>
 
         <div class="ctl-probe">
-          <h2>Probe point</h2>
-          <div class="control">
-            <label for="xLon">x&#8322; = lon &minus; 2.3514 <span class="val"><input type="number" id="xLonNum" step="0.01"></span></label>
-            <input type="range" id="xLon" step="0.01">
+          <div class="probe-heading">
+            <div>
+              <h2>Probe location</h2>
+              <p class="probe-intro">The model uses coordinate offsets from
+                Paris; distances and map geometry are unchanged.</p>
+            </div>
+            <p class="origin-badge">Paris-centered &middot; Paris = (0, 0)</p>
           </div>
-          <div class="control" id="xLatCtl">
-            <label for="xLat">x&#8321; = lat &minus; 48.8575 <span class="val"><input type="number" id="xLatNum" step="0.01"></span></label>
-            <input type="range" id="xLat" step="0.01">
+
+          <div class="probe-grid">
+            <div class="control probe-coordinate">
+              <label for="xLon">x&#8321; &middot; Longitude offset
+                <span class="val"><input type="number" id="xLonNum" step="0.01"
+                  aria-label="Enter x1 longitude offset directly"></span></label>
+              <input type="range" id="xLon" step="any" aria-describedby="xLonCalc">
+              <p class="coord-calc" id="xLonCalc"></p>
+            </div>
+            <div class="control probe-coordinate" id="xLatCtl">
+              <label for="xLat">x&#8322; &middot; Latitude offset
+                <span class="val"><input type="number" id="xLatNum" step="0.01"
+                  aria-label="Enter x2 latitude offset directly"></span></label>
+              <input type="range" id="xLat" step="any" aria-describedby="xLatCalc">
+              <p class="coord-calc" id="xLatCalc"></p>
+            </div>
           </div>
-        </div>
 
-        <div class="ctl-data">
-          <h2>Dataset</h2>
-          <details class="data-picker" id="dataPicker">
-            <summary>20 landmarks &mdash; click to snap probe</summary>
-            <div id="dataList"></div>
-          </details>
-          <p class="hint">Raw lat/lon shown; the model uses shifted coordinates.</p>
-        </div>
-
-        <div class="ctl-reset">
-          <h2>&nbsp;</h2>
-          <button type="button" class="reset-btn" id="reset">Reset to defaults</button>
+          <div class="probe-footer">
+            <div class="ctl-data">
+              <h2>Snap to landmark</h2>
+              <details class="data-picker" id="dataPicker">
+                <summary>20 landmarks &mdash; choose a probe location</summary>
+                <div id="dataList"></div>
+              </details>
+              <p class="hint">Raw latitude/longitude is shown for each landmark.</p>
+            </div>
+            <div class="probe-context">
+              <p class="mode-input-hint" id="modeInputHint">This model uses both
+                x&#8321; and x&#8322;.</p>
+              <details class="coord-help">
+                <summary>Why center the coordinates?</summary>
+                <p>Subtracting Paris&rsquo;s coordinates only translates the
+                  origin. It does not scale or distort the data, and the model
+                  weights are defined for these centered coordinates.</p>
+              </details>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -299,18 +443,18 @@
         <p>Each class has 5 landmarks with raw
         <code>[latitude, longitude]</code> coordinates. Following the book,
         all coordinates are shifted by the center of Paris before use:
-        <code>x&#8321; = lat &minus; 48.8575</code>,
-        <code>x&#8322; = lon &minus; 2.3514</code>. The shift is a pure
+        <code>x&#8321; = lon &minus; 2.3514</code>,
+        <code>x&#8322; = lat &minus; 48.8575</code>. The shift is a pure
         translation &mdash; it changes no geometry, only axis values &mdash;
         and it makes the worked examples land on round-ish numbers: Checkpoint
-        Charlie becomes x = (3.6499, 11.039), the book's worked-example point.
+        Charlie becomes x = (11.039, 3.6499), the book's worked-example point.
         The book's 1D model is trained on <em>raw</em> longitude; it is shown
         here in the same shifted coordinates as the rest of the app (slopes
         unchanged, biases shifted accordingly).</p>
 
         <h3>Model</h3>
         <p>Each class i scores the input with an affine function &mdash;
-        <code>h&#7522; = m&#7522;x&#8322; + b&#7522;</code> in the 3-city model
+        <code>h&#7522; = m&#7522;&#8321;x&#8321; + b&#7522;</code> in the 3-city model
         (a line), <code>h&#7522; = m&#7522;&#8321;x&#8321; + m&#7522;&#8322;x&#8322; + b&#7522;</code>
         in the 4-city model (a plane). Softmax normalizes the scores into
         probabilities:</p>
@@ -346,7 +490,7 @@
             label.</li>
           <li>Every plot card has a fullscreen button (bottom-right corner)
             for a closer look at the surfaces.</li>
-          <li>Flip the sign of Berlin's m&#8323;&#8321; in the 4-city model
+          <li>Flip the sign of Berlin's m&#8323;&#8322; in the 4-city model
             and watch its decision region swing across the map. Raise one
             class's bias: its plane lifts, its region grows, and no boundary's
             orientation changes &mdash; boundaries depend only on slopes.</li>
@@ -383,8 +527,8 @@ const GREY = "#9ca3af";
 
 /* The book's dataset (Illustrated Guide to AI, ch. 2): 5 landmarks per city
    as [lat, lon]. Normalization is the book's: subtract the center of Paris,
-   so xLat = lat - 48.8575, xLon = lon - 2.3514. All math and plots live in
-   these shifted coordinates; raw lat/lon is display metadata only. */
+   so x1 = xLon = lon - 2.3514 and x2 = xLat = lat - 48.8575. All math and
+   plots live in these shifted coordinates; raw lat/lon is display metadata. */
 const PARIS_CENTER = { lat: 48.8575, lon: 2.3514 };
 
 const DATASET = [
@@ -414,7 +558,8 @@ for (const d of DATASET) {
   d.xLon = d.lon - PARIS_CENTER.lon;
 }
 
-/* The two book configurations. city3: h_i = mLon*xLon + b over Madrid,
+/* The two book configurations. city3: h_i = m_i1*x1 + b =
+   mLon*xLon + b over Madrid,
    Paris, Berlin (defaults = the book's trained weights from its 1D training
    table, converted from raw lon to shifted lon via b' = b + 2.3514*m).
    city4: h_i = mLat*xLat + mLon*xLon + b over all four cities (defaults =
@@ -523,12 +668,12 @@ function fmt(x, d = 3) {
 /* -------------------------- Panels -------------------------- */
 
 const PARAM_META = {
-  mLat: { label: "m (lat)",  min: -2, max: 2, step: 0.005, digits: 3 },
-  mLon: { label: "m (lon)",  min: -2, max: 2, step: 0.005, digits: 3 },
-  b:    { label: "b",        min: -5, max: 5, step: 0.01,  digits: 2 },
+  mLon: { label: "m₁ (x₁ · lon)", min: -2, max: 2, step: 0.005, digits: 3 },
+  mLat: { label: "m₂ (x₂ · lat)", min: -2, max: 2, step: 0.005, digits: 3 },
+  b:    { label: "b",              min: -5, max: 5, step: 0.01,  digits: 2 },
 };
 
-function paramKeys() { return mode === "city4" ? ["mLat", "mLon", "b"] : ["mLon", "b"]; }
+function paramKeys() { return mode === "city4" ? ["mLon", "mLat", "b"] : ["mLon", "b"]; }
 
 /* Rebuild the parameter row for the active mode: one card per class,
    sliders + editable number inputs bound to paramsByCity. */
@@ -592,7 +737,7 @@ $("dataList").addEventListener("click", (ev) => {
   if (!li) return;
   const d = DATASET[+li.dataset.idx];
   probe = { xLat: d.xLat, xLon: d.xLon };
-  updateProbe();
+  flushProbeUpdate();
 });
 
 /* -------------------------- Map ----------------------------- */
@@ -608,11 +753,10 @@ function mapGrid() {
   return { xs, ys, z };
 }
 
-/* Parameter-only update: swap the region grid and the probe ring in
-   place — cheaper than a full rebuild of the plot. */
+/* Parameter-only update: only the decision regions changed. The probe
+   ring is handled exclusively by the probe-update path. */
 function restyleMap() {
   Plotly.restyle("mapPlot", { z: [mapGrid().z] }, [0]);
-  Plotly.restyle("mapPlot", { x: [[probe.xLon]], y: [[probe.xLat]] }, [2]);
 }
 
 function drawMap() {
@@ -622,7 +766,7 @@ function drawMap() {
   const data = [
     { type: "heatmap", x: xs, y: ys, z, zmin: 0, zmax: classes.length - 1,
       colorscale: regionScale(classes), opacity: 0.35, showscale: false,
-      hovertemplate: "x₂=%{x:.2f}<br>x₁=%{y:.2f}<extra></extra>" },
+      hovertemplate: "x₁=%{x:.2f}<br>x₂=%{y:.2f}<extra></extra>" },
     { x: DATASET.map((d) => d.xLon), y: DATASET.map((d) => d.xLat),
       mode: "markers", name: "landmarks",
       text: DATASET.map((d) =>
@@ -640,9 +784,9 @@ function drawMap() {
   Plotly.react("mapPlot", data, {
     title: { text: "Decision regions — argmax ŷ",
              subtitle: { text: "click anywhere, or drag the probe ring" } },
-    xaxis: { title: mode === "city4" ? "x₂ = lon − 2.3514" : "x = lon − 2.3514",
+    xaxis: { title: "x₁ = lon − 2.3514",
              range: XLON_RANGE },
-    yaxis: { title: "x₁ = lat − 48.8575", range: XLAT_RANGE },
+    yaxis: { title: "x₂ = lat − 48.8575", range: XLAT_RANGE },
     /* Plotly's own drag-to-zoom would fight the custom probe drag. */
     dragmode: false,
     showlegend: false,
@@ -776,8 +920,8 @@ function drawView(kind) {
     Plotly.react(div, data, {
       title: { text: title },
       scene: {
-        xaxis: { title: "x₂ (lon)", range: XLON_RANGE },
-        yaxis: { title: "x₁ (lat)", range: XLAT_RANGE },
+        xaxis: { title: "x₁ (lon)", range: XLON_RANGE },
+        yaxis: { title: "x₂ (lat)", range: XLAT_RANGE },
         zaxis: kind === "y" ? { title: "ŷ", range: [0, 1] }
                             : { title: "h", range: gridZ.h },
       },
@@ -801,7 +945,7 @@ function drawView(kind) {
 
     Plotly.react(div, data, {
       title: { text: title },
-      xaxis: { title: "x = lon − 2.3514", range: XLON_RANGE },
+      xaxis: { title: "x₁ = lon − 2.3514", range: XLON_RANGE },
       yaxis: kind === "y" ? { title: "ŷ", range: [0, 1] }
                           : { title: "h", range: gridZ.h },
       showlegend: false,
@@ -853,15 +997,18 @@ function viewTracesUpdate(kind) {
 function applyViewUpdate(kind) {
   const div = kind === "h" ? "hPlot" : "yPlot";
   const u = viewTracesUpdate(kind);
+  /* Fold the top marker's color into the same update. Undefined entries
+     leave every earlier trace's marker color unchanged. */
+  u.data["marker.color"] =
+    [...Array(u.traces.length - 1).fill(undefined), u.topColor];
   Plotly.update(div, u.data, u.layout, u.traces);
-  restyleTopColor(kind, div, u.topColor);
 }
 
 /* ------------------- Forward-pass SVG diagram ----------------- */
 
 /* Rebuild the small inline SVG every render, parameterized by mode:
    city4 = 2 inputs → 4 hidden → softmax → 4 outputs,
-   city3 = 1 input (xLon) → 3 hidden → softmax → 3 outputs.
+   city3 = 1 input (x₁ = xLon) → 3 hidden → softmax → 3 outputs.
    Edge stroke width is proportional to |m| and edges carry the class color. */
 function renderDiagram(h, yhat, predIdx) {
   const classes = activeClasses();
@@ -878,7 +1025,7 @@ function renderDiagram(h, yhat, predIdx) {
   for (let j = 0; j < inY.length; j++) {
     for (let i = 0; i < nC; i++) {
       const p = paramsByCity[classes[i]];
-      const m = is4 ? (j === 0 ? p.mLat : p.mLon) : p.mLon;
+      const m = is4 ? (j === 0 ? p.mLon : p.mLat) : p.mLon;
       const w = 1 + 2.2 * Math.min(Math.abs(m), 2);
       const x1 = inX + 24, y1 = inY[j], x2 = hidX - 24, y2 = hidY[i];
       const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
@@ -894,9 +1041,9 @@ function renderDiagram(h, yhat, predIdx) {
 
   /* Input nodes show the current probe coordinates. */
   const inputs = is4
-    ? [{ label: "x₁", sub: "lat − 48.8575", val: probe.xLat },
-       { label: "x₂", sub: "lon − 2.3514",  val: probe.xLon }]
-    : [{ label: "x",  sub: "lon − 2.3514",  val: probe.xLon }];
+    ? [{ label: "x₁", sub: "lon − 2.3514",  val: probe.xLon },
+       { label: "x₂", sub: "lat − 48.8575", val: probe.xLat }]
+    : [{ label: "x₁", sub: "lon − 2.3514",  val: probe.xLon }];
   for (let j = 0; j < inputs.length; j++) {
     s += `<circle cx="${inX}" cy="${inY[j]}" r="24" fill="#ffffff" stroke="#0e1420" stroke-width="1.5"/>`;
     s += `<text x="${inX}" y="${inY[j] + 4}" font-size="11" text-anchor="middle">${fmt(inputs[j].val, 2)}</text>`;
@@ -973,6 +1120,18 @@ function syncProbePanel() {
   const nLon = $("xLonNum"), nLat = $("xLatNum");
   if (document.activeElement !== nLon) nLon.value = fmt(probe.xLon, 2);
   if (document.activeElement !== nLat) nLat.value = fmt(probe.xLat, 2);
+  $("xLonCalc").textContent =
+    `${fmt(probe.xLon + PARIS_CENTER.lon, 4)}° − ` +
+    `${fmt(PARIS_CENTER.lon, 4)}° = ${fmt(probe.xLon, 4)}`;
+  $("xLatCalc").textContent =
+    `${fmt(probe.xLat + PARIS_CENTER.lat, 4)}° − ` +
+    `${fmt(PARIS_CENTER.lat, 4)}° = ${fmt(probe.xLat, 4)}`;
+}
+
+function syncModeHint() {
+  $("modeInputHint").textContent = mode === "city4"
+    ? "This model uses x₁ (longitude) and x₂ (latitude)."
+    : "This model uses only x₁ (longitude); latitude does not affect its prediction.";
 }
 
 function probeState() {
@@ -989,23 +1148,12 @@ function probeExtras(ps) {
   highlightDataset();
 }
 
-/* The top marker's color only changes when the prediction flips — a rare
-   event during a drag, so it earns its own (usually skipped) restyle. */
-const lastTopColor = { h: null, y: null };
-
-function restyleTopColor(kind, div, color) {
-  if (color === lastTopColor[kind]) return;
-  lastTopColor[kind] = color;
-  Plotly.restyle(div, { "marker.color": [color] }, [activeClasses().length + 2]);
-}
-
 /* Restyle only the probe traces of one view (line n, points n+1, top
    n+2) in a single Plotly call — a single render per plot. */
-function restyleViewProbe(kind) {
+function restyleViewProbe(kind, ps) {
   const div = kind === "h" ? "hPlot" : "yPlot";
   const classes = activeClasses();
   const nC = classes.length;
-  const ps = probeState();
   const vals = kind === "h" ? ps.h : ps.yhat;
   const topColor = CITIES[classes[ps.pred]].color;
   let data;
@@ -1021,8 +1169,8 @@ function restyleViewProbe(kind) {
       y: [[gridZ[kind][0], gridZ[kind][1]], vals.slice(), [vals[ps.pred]]],
     };
   }
+  data["marker.color"] = [undefined, undefined, topColor];
   Plotly.restyle(div, data, [nC, nC + 1, nC + 2]);
-  restyleTopColor(kind, div, topColor);
 }
 
 /* Fast path: only the probe moved — one restyle per plot, no grid
@@ -1033,30 +1181,44 @@ function updateProbe() {
   syncProbePanel();
   const ps = probeState();
   Plotly.restyle("mapPlot", { x: [[probe.xLon]], y: [[probe.xLat]] }, [2]);
-  restyleViewProbe("h");
-  restyleViewProbe("y");
+  restyleViewProbe("h", ps);
+  restyleViewProbe("y", ps);
   probeExtras(ps);
 }
 
-/* Coalesce high-frequency probe moves (probe slider drags, map drags) to
-   ~25 updates/s, so a burst of input events costs one render round. */
-let lastProbeUpdate = 0;
+/* Latest-value scheduler for high-frequency probe moves. Always queue the
+   work so a burst in the same event turn collapses to one update, capped
+   at roughly 25 updates/s. */
+let lastProbeUpdate = -Infinity;
 let probeTimer = null;
+let probePending = false;
+
 function scheduleProbeUpdate() {
-  const now = Date.now();
-  const wait = 40 - (now - lastProbeUpdate);
-  if (wait <= 0) {
-    clearTimeout(probeTimer);
+  probePending = true;
+  if (probeTimer !== null) return;
+
+  const wait = Math.max(0, 40 - (performance.now() - lastProbeUpdate));
+  probeTimer = setTimeout(() => {
     probeTimer = null;
-    lastProbeUpdate = now;
+    if (!probePending) return;
+    probePending = false;
+    lastProbeUpdate = performance.now();
     updateProbe();
-  } else if (!probeTimer) {
-    probeTimer = setTimeout(() => {
-      probeTimer = null;
-      lastProbeUpdate = Date.now();
-      updateProbe();
-    }, wait);
-  }
+  }, wait);
+}
+
+function cancelProbeUpdate() {
+  if (probeTimer !== null) clearTimeout(probeTimer);
+  probeTimer = null;
+  probePending = false;
+}
+
+/* Discrete actions should feel immediate and supersede any queued slider
+   frame carrying an older intermediate value. */
+function flushProbeUpdate() {
+  cancelProbeUpdate();
+  lastProbeUpdate = performance.now();
+  updateProbe();
 }
 
 /* Slow path: a parameter changed — every plot gets ONE batched update
@@ -1067,7 +1229,6 @@ let drawnMode = null;
 function recompute() {
   if (drawnMode !== mode) {
     drawnMode = mode;
-    lastTopColor.h = lastTopColor.y = null;
     drawMap();
     drawView("h");
     drawView("y");
@@ -1079,42 +1240,51 @@ function recompute() {
   probeExtras(probeState());
 }
 
-/* Throttle, not debounce: a plain debounce never fires while a slider is
-   being dragged continuously. ~7 updates/s is the most the WebGL scenes
-   absorb without visible tearing. */
-let lastRecompute = 0;
+/* Latest-value parameter scheduler, capped at roughly 7 updates/s. */
+let lastRecompute = -Infinity;
 let recomputeTimer = null;
+let recomputePending = false;
+
 function scheduleRecompute() {
-  const now = Date.now();
-  const wait = 150 - (now - lastRecompute);
-  if (wait <= 0) {
-    clearTimeout(recomputeTimer);
+  recomputePending = true;
+  if (recomputeTimer !== null) return;
+
+  const wait = Math.max(0, 150 - (performance.now() - lastRecompute));
+  recomputeTimer = setTimeout(() => {
     recomputeTimer = null;
-    lastRecompute = now;
+    if (!recomputePending) return;
+    recomputePending = false;
+    lastRecompute = performance.now();
     recompute();
-  } else if (!recomputeTimer) {
-    recomputeTimer = setTimeout(() => {
-      recomputeTimer = null;
-      lastRecompute = Date.now();
-      recompute();
-    }, wait);
-  }
+  }, wait);
+}
+
+function cancelRecompute() {
+  if (recomputeTimer !== null) clearTimeout(recomputeTimer);
+  recomputeTimer = null;
+  recomputePending = false;
+}
+
+function cancelPendingUpdates() {
+  cancelProbeUpdate();
+  cancelRecompute();
+  lastProbeUpdate = -Infinity;
+  lastRecompute = -Infinity;
 }
 
 /* -------------------------- Events -------------------------- */
 
-/* Probe controls: sliders fire continuously while dragged, so they go
-   through the coalescing scheduler; number inputs are discrete and get
-   the immediate path. */
+/* All continuously editable probe controls go through the latest-value
+   scheduler. */
 $("xLon").addEventListener("input", () => { probe.xLon = +$("xLon").value; scheduleProbeUpdate(); });
 $("xLat").addEventListener("input", () => { probe.xLat = +$("xLat").value; scheduleProbeUpdate(); });
 $("xLonNum").addEventListener("input", () => {
   const v = parseFloat($("xLonNum").value);
-  if (Number.isFinite(v)) { probe.xLon = v; updateProbe(); }
+  if (Number.isFinite(v)) { probe.xLon = v; scheduleProbeUpdate(); }
 });
 $("xLatNum").addEventListener("input", () => {
   const v = parseFloat($("xLatNum").value);
-  if (Number.isFinite(v)) { probe.xLat = v; updateProbe(); }
+  if (Number.isFinite(v)) { probe.xLat = v; scheduleProbeUpdate(); }
 });
 
 /* Mode switch: reset parameters to the new mode's defaults, rebuild the
@@ -1122,22 +1292,24 @@ $("xLatNum").addEventListener("input", () => {
 for (const id of ["mode3", "mode4"]) {
   $(id).addEventListener("change", (ev) => {
     if (!ev.target.checked) return;
+    cancelPendingUpdates();
     mode = ev.target.value;
     resetParams();
     buildParamPanel();
     $("xLatCtl").style.display = mode === "city4" ? "" : "none";
     $("dataPicker").classList.toggle("inactive", mode === "city3");
+    syncModeHint();
     recompute();
   });
 }
 
 /* Reset restores the active mode's defaults and the book's probe point. */
 $("reset").addEventListener("click", () => {
-  clearTimeout(recomputeTimer);
-  clearTimeout(probeTimer);
+  cancelPendingUpdates();
   resetParams();
   buildParamPanel();
   probe = { ...PROBE_DEFAULT };
+  syncProbePanel();
   recompute();
 });
 
@@ -1210,7 +1382,7 @@ function attachMapHandlers() {
     if (!pt) return;
     probe.xLon = clamp(pt.x, XLON_RANGE);
     probe.xLat = clamp(pt.y, XLAT_RANGE);
-    updateProbe();
+    flushProbeUpdate();
   });
 }
 
@@ -1224,6 +1396,8 @@ $("xLatNum").min = XLAT_RANGE[0]; $("xLatNum").max = XLAT_RANGE[1];
 resetParams();
 buildParamPanel();
 buildDataList();
+syncModeHint();
+syncProbePanel();
 recompute();
 attachMapHandlers();
 </script>
