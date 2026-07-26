@@ -29,13 +29,14 @@ const APPS = [
   },
   {
     slug: "city-softmax",
-    title: "Classifying European Cities with Softmax",
+    title: "Tiny GPS Model",
     description:
-      "The Welch Labs city classifier, two ways: Madrid/Paris/Berlin from " +
-      "longitude alone (1D), then add Barcelona and latitude (2D). Drag a " +
-      "probe across the decision-region map and watch the score lines/planes, " +
-      "softmax probabilities, and forward-pass diagram respond; every weight " +
-      "and bias is tweakable.",
+      "Two linear softmax models classify GPS landmarks by city. The 3-city " +
+      "model separates Madrid, Paris, and Berlin using longitude alone. The " +
+      "4-city model uses longitude and latitude to distinguish those cities " +
+      "plus Barcelona, whose longitude is nearly identical to Paris's. Move " +
+      "the probe or adjust parameters to compare logits, probabilities, and " +
+      "decision regions.",
     topics: ["machine-learning", "linear-algebra"],
     sources: [
       {

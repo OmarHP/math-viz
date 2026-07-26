@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Interactive Tiny GPS Model: use longitude and latitude to predict a European city and watch linear logits become softmax probabilities.">
+  <meta name="description" content="Classify European city landmarks with two linear softmax models: three cities from longitude alone, or four from longitude and latitude.">
   <title>Tiny GPS Model · Math & AI Visualizations</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%234f46e5'/%3E%3Cpath d='M7 23 L13 15 L18 19 L25 8' stroke='white' stroke-width='2.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="../../shared/style.css">
@@ -313,12 +313,13 @@
     <a class="back" href="../../index.html">&larr; All visualizations</a>
     <h1>Tiny GPS Model</h1>
     <p class="subtitle">
-      From longitude and latitude to city probabilities. Explore the
-      book&rsquo;s linear GPS classifier in two steps: begin with Madrid,
-      Paris, and Berlin using longitude x&#8321;, then add Barcelona and
-      latitude x&#8322;. Move the probe or edit the parameters to see the
-      model&rsquo;s logits (linear scores) pass through softmax and become
-      predicted probabilities.
+      Classify twenty GPS landmarks using two related linear models followed
+      by softmax. The 3-city model predicts Madrid, Paris, or Berlin from
+      longitude x&#8321; alone. The 4-city model uses both longitude x&#8321;
+      and latitude x&#8322; to distinguish those cities plus Barcelona, whose
+      longitude is nearly identical to Paris&rsquo;s. Switch between the
+      models, move the probe, or adjust the parameters to see the logits,
+      probabilities, and decision regions change.
     </p>
   </header>
 
