@@ -1,46 +1,73 @@
 # Math & AI Visualizations
 
-A personal collection of interactive math visualizations, each one a small
-self-contained web app. Open `index.html` (or serve the folder statically)
-to browse the gallery.
+Interactive visual explanations of ideas in mathematics and machine learning.
+Adjust parameters, move data points, and compare models to build intuition
+through experimentation.
 
-## Structure
+## Explore the visualizations
 
-```
-├── index.html              Gallery page — links to every app
-├── apps.js                 App registry (metadata) — EDIT THIS to add an app
+### Fitting a Line: MSE vs. MAE
+
+See how mean squared error and mean absolute error lead gradient descent to
+behave differently—even when both optimizers start from the same line and use
+the same learning rate.
+
+### Tiny GPS Model
+
+Explore how linear softmax models classify landmarks by city. Compare a
+one-dimensional model that uses longitude with a two-dimensional model that
+uses both longitude and latitude, then move the probe to inspect logits,
+probabilities, and decision regions.
+
+More visualizations will be added as the collection grows.
+
+## Run locally
+
+No installation or build step is required. Clone or download the repository,
+then open `index.html` in a browser. You can also serve the folder with any
+static web server.
+
+The gallery lets you search the collection and filter or group visualizations
+by topic and source.
+
+## For contributors
+
+Each visualization is a small, self-contained web app:
+
+```text
+├── index.html              Gallery page
+├── apps.js                 Visualization metadata
 ├── shared/
-│   ├── style.css           Shared look: gallery + every app's shell
-│   └── gallery.js          Gallery rendering logic (rarely needs changes)
+│   ├── style.css           Shared gallery and app styles
+│   └── gallery.js          Gallery rendering and filtering
 └── apps/
     └── <slug>/
-        ├── index.html      The app — always the entry point
-        └── (optional) app.js, style.css, assets/, README.md
+        ├── index.html      Visualization entry point
+        └── ...             Optional scripts, styles, and assets
 ```
 
-## Adding a new app
+### Add a visualization
 
-1. Create `apps/<slug>/index.html`. The slug is the app's permanent identity —
-   never rename it, so shared links never break.
-2. Add an entry to `APPS` in `apps.js` (title, description, topics, sources,
-   date). The gallery, filters, and grouping views update automatically.
-3. Link `../../shared/style.css` and reuse the shell classes
-   (`app-header`, `app-layout`, `panel`, `plot-card`, `step-bar`) so every app
-   has the same navigation and layout.
+1. Create `apps/<slug>/index.html`. Treat the slug as a permanent identifier so
+   existing links remain stable.
+2. Add its title, description, topics, sources, and date to `APPS` in
+   `apps.js`. The gallery and its filters update automatically.
+3. Link `../../shared/style.css` and reuse the shared shell classes where
+   practical to keep navigation and layout consistent.
+4. Include an **About the math** section that explains the model, formulas, and
+   useful experiments to try.
 
-## Conventions
+### Project conventions
 
-- **Apps are self-contained.** Libraries (e.g. Plotly) come from a CDN; no
-  build step, no package manager. Single-file apps are fine; when an app
-  grows, split into `app.js` / `style.css` / `assets/` inside its folder.
-- **Folders are for identity, metadata is for relationships.** Don't create
-  folders per book/course — use `topics` and `sources` in `apps.js` and let
-  the gallery generate those views. Tags can change freely; URLs never do.
-- **Explain the math.** Each app should carry an "About the math" section
-  (`<details class="about">`) with the model, formulas, and things to try.
+- Apps should remain self-contained and require no build step or package
+  manager. External libraries may be loaded from a CDN.
+- Use folders for stable app identities and metadata for changing
+  relationships such as topics, books, and courses.
+- A single HTML file is fine for a small visualization. Larger apps can add
+  their own scripts, styles, and assets within their app folder.
 
-## Deploying
+## Deployment
 
-Any static host works — GitHub Pages, Netlify, Vercel. The site root is this
-folder; `index.html` is the landing page and each app lives at
-`apps/<slug>/`.
+The repository is a static site and can be deployed directly with GitHub
+Pages, Netlify, Vercel, or another static host. Use the repository root as the
+site root.

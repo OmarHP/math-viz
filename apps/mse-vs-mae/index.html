@@ -304,6 +304,16 @@ function drawFit(k, t) {
   }, PLOT_OPTS);
 }
 
+/* After the initial draw the trace structure never changes, so parameter
+   edits can update just the fitted line instead of rebuilding the plot. */
+function restyleFit(k, t) {
+  const m = state[k].m[t], b = state[k].b[t];
+  Plotly.restyle(FIT_DIV[k],
+    { y: [XT.map((x) => m * x + b)],
+      name: [`m=${fmt(m)}, b=${fmt(b)}`] },
+    [1]);
+}
+
 function updateReadout(t) {
   $("readMse").textContent =
     `MSE — m = ${fmt(state.mse.m[t])}, b = ${fmt(state.mse.b[t])}, loss = ${fmt(state.mse.loss[t], 4)}`;
@@ -317,17 +327,14 @@ function updateStep(t) {
   currentStep = t;
   $("stepVal").textContent = t;
 
-  for (const k of ["mse", "mae"]) {
-    const m = state[k].m[t], b = state[k].b[t];
-    Plotly.restyle(FIT_DIV[k],
-      { y: [XT.map((x) => m * x + b)], name: [`m=${fmt(m)}, b=${fmt(b)}`] },
-      [1]);
-  }
+  for (const k of ["mse", "mae"]) restyleFit(k, t);
 
   updateReadout(t);
 }
 
-/* Slow path: a parameter changed — retrain both runs, rebuild everything. */
+/* Slow path: a parameter changed — retrain both runs, then update only the
+   fitted-line traces. Full Plotly draws are needed only during init. */
+let plotsDrawn = false;
 function retrain() {
   const m0 = +controls.m0.value, b0 = +controls.b0.value;
   const lr = +controls.lr.value, epochs = +controls.epochs.value;
@@ -343,13 +350,19 @@ function retrain() {
   controls.step.value = currentStep;
   $("stepVal").textContent = currentStep;
 
-  drawFit("mse", currentStep);
-  drawFit("mae", currentStep);
+  if (!plotsDrawn) {
+    drawFit("mse", currentStep);
+    drawFit("mae", currentStep);
+    plotsDrawn = true;
+  } else {
+    restyleFit("mse", currentStep);
+    restyleFit("mae", currentStep);
+  }
   updateReadout(currentStep);
 }
 
 /* Slider labels update on every input event so the panel always feels
-   live; the expensive retrain + redraw is debounced while dragging. */
+   live; the Plotly updates are rate-limited while dragging. */
 function syncLabels() {
   $("m0Val").textContent = (+controls.m0.value).toFixed(1);
   $("b0Val").textContent = (+controls.b0.value).toFixed(1);
@@ -360,20 +373,71 @@ function syncLabels() {
 
 /* -------------------------- Events -------------------------- */
 
+/* Latest-value schedulers collapse bursts of slider input and cap Plotly
+   work. Step scrubbing stays responsive at roughly 25 updates/s; parameter
+   edits retrain at roughly 7 updates/s, matching the heavier update cadence
+   used by the city-softmax visualization. */
+let lastStepUpdate = -Infinity;
+let stepTimer = null;
+let stepPending = false;
+
+function scheduleStepUpdate() {
+  stepPending = true;
+  if (stepTimer !== null) return;
+
+  const wait = Math.max(0, 40 - (performance.now() - lastStepUpdate));
+  stepTimer = setTimeout(() => {
+    stepTimer = null;
+    if (!stepPending) return;
+    stepPending = false;
+    lastStepUpdate = performance.now();
+    updateStep(+controls.step.value);
+  }, wait);
+}
+
+function cancelStepUpdate() {
+  if (stepTimer !== null) clearTimeout(stepTimer);
+  stepTimer = null;
+  stepPending = false;
+}
+
+let lastRetrain = -Infinity;
 let retrainTimer = null;
+let retrainPending = false;
+
+function scheduleRetrain() {
+  retrainPending = true;
+  if (retrainTimer !== null) return;
+
+  const wait = Math.max(0, 150 - (performance.now() - lastRetrain));
+  retrainTimer = setTimeout(() => {
+    retrainTimer = null;
+    if (!retrainPending) return;
+    retrainPending = false;
+    lastRetrain = performance.now();
+    retrain();
+  }, wait);
+}
+
+function cancelRetrain() {
+  if (retrainTimer !== null) clearTimeout(retrainTimer);
+  retrainTimer = null;
+  retrainPending = false;
+}
+
 for (const id of ["m0", "b0", "lr", "epochs"]) {
   controls[id].addEventListener("input", () => {
     syncLabels();
-    clearTimeout(retrainTimer);
-    retrainTimer = setTimeout(retrain, 100);
+    scheduleRetrain();
   });
 }
-controls.step.addEventListener("input", () => updateStep(+controls.step.value));
+controls.step.addEventListener("input", scheduleStepUpdate);
 
 /* Reset restores the defaults declared on the slider elements themselves,
    so the HTML stays the single source of truth for initial values. */
 $("reset").addEventListener("click", () => {
-  clearTimeout(retrainTimer);
+  cancelStepUpdate();
+  cancelRetrain();
   for (const id of ["m0", "b0", "lr", "epochs"]) {
     controls[id].value = controls[id].defaultValue;
   }
