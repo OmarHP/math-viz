@@ -616,19 +616,34 @@ const REGION_POLYGON_SLOTS = 16;
 
 function polygonTrace(region, index) {
   if (!region) {
-    return { type: "scatter", mode: "lines", x: [], y: [], visible: false, showlegend: false, hoverinfo: "skip" };
+    return {
+      type: "scatter",
+      mode: "lines",
+      x: [],
+      y: [],
+      visible: false,
+      name: "",
+      hoveron: "fills",
+      hoverinfo: "skip",
+      hovertemplate: "",
+      showlegend: false,
+    };
   }
   const points = [...region.polygon, region.polygon[0]];
+  const label = region.label || `region ${index + 1}`;
   return {
     type: "scatter",
     mode: "lines",
+    visible: true,
     x: points.map((point) => point.x),
     y: points.map((point) => point.y),
     fill: "toself",
     fillcolor: region.color,
     line: { color: region.color, width: 1 },
-    name: region.label || `region ${index + 1}`,
-    hovertemplate: `${region.label || `region ${index + 1}`}<br>x₁=%{x:.2f}<br>x₂=%{y:.2f}<extra></extra>`,
+    name: "",
+    hoveron: "fills",
+    hoverinfo: "all",
+    hovertemplate: `${label}<extra></extra>`,
     showlegend: false,
   };
 }
@@ -744,7 +759,10 @@ function boundarySpec(evaluated, geometry) {
 }
 
 function dataUpdateFromTraces(traces) {
-  const keys = ["x", "y", "z", "i", "j", "k", "visible", "fill", "fillcolor", "color", "opacity", "line", "text", "name", "hovertemplate"];
+  const keys = [
+    "x", "y", "z", "i", "j", "k", "visible", "fill", "fillcolor", "color", "opacity", "line", "text", "name",
+    "hoveron", "hoverinfo", "hovertemplate",
+  ];
   const update = {};
   for (const key of keys) update[key] = traces.map((trace) => trace[key]);
   return update;
