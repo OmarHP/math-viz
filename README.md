@@ -19,6 +19,13 @@ one-dimensional model that uses longitude with a two-dimensional model that
 uses both longitude and latitude, then move the probe to inspect logits,
 probabilities, and decision regions.
 
+### ReLU Folds and Decision Regions
+
+Edit a Figure 4.18 geometry-matched two-hidden-layer ReLU network and compare
+per-neuron activation surfaces, each layer's maximal linear regions, the two
+output-score surfaces, and the resulting decision boundary as every parameter
+changes.
+
 More visualizations will be added as the collection grows.
 
 ## Run locally

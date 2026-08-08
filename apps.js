@@ -46,6 +46,23 @@ const APPS = [
       }
     ],
     date: "2026-07"
+  },
+  {
+    slug: "deep-folding",
+    title: "ReLU Folds and Decision Regions",
+    description:
+      "Edit every weight and bias in a Figure 4.18 geometry-matched ReLU network. " +
+      "Compare neuron activation surfaces with each layer's maximal linear regions, " +
+      "then inspect the output scores and Baarle-Hertog decision boundary.",
+    topics: ["machine-learning", "linear-algebra", "deep-learning"],
+    sources: [
+      {
+        type: "book",
+        name: "The Illustrated Guide to AI — Welch Labs",
+        ref: "ch. 4 Deep Learning — geometry of depth"
+      }
+    ],
+    date: "2026-08"
   }
 
   /* Next app? Copy the block above:

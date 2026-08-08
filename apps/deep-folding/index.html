@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore a geometry-matched 2-to-2-to-2-to-2 ReLU network by editing every parameter and comparing neuron surfaces, maximal linear regions, output scores, and the resulting decision boundary.">
+  <title>ReLU Folds and Decision Regions · Math &amp; AI Visualizations</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%234f46e5'/%3E%3Cpath d='M7 23 L13 15 L18 19 L25 8' stroke='white' stroke-width='2.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="../../shared/style.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"
+          integrity="sha384-cCVCZkAjYNxaYKbM8lsArLznDF/SvMFr1jcZrvOpSTCa0W40ZAdLzHCEulnUa5i7"
+          crossorigin="anonymous"></script>
+</head>
+<body>
+
+  <header class="app-header">
+    <a class="back" href="../../index.html">&larr; All visualizations</a>
+    <h1>ReLU Folds and Decision Regions</h1>
+    <p class="subtitle">
+      Edit every weight and bias in a 2 &rarr; 2 &rarr; 2 &rarr; 2 ReLU network
+      initialized with a reconstruction of the folds in Figure 4.18. Compare
+      each neuron&rsquo;s activation surface with its layer&rsquo;s maximal linear regions,
+      then see how two linear output scores produce the final
+      Netherlands&ndash;Belgium decision boundary.
+    </p>
+  </header>
+
+  <div class="app-layout deep-layout">
+    <main class="plots">
+
+      <!-- ===== Row 1: final boundary and live network diagram ===== -->
+      <div class="plot-row overview-row">
+        <section class="plot-card boundary-card" aria-labelledby="boundaryTitle">
+          <div class="card-heading compact-heading">
+            <div>
+              <h2 id="boundaryTitle">Decision boundary</h2>
+              <p>Predicted regions over the source map; magenta marks equal scores.</p>
+            </div>
+            <span class="accuracy-readout" id="accuracyReadout"></span>
+          </div>
+          <div id="boundaryPlot" class="overview-plot"></div>
+          <button type="button" class="fs-btn" aria-label="Show decision boundary fullscreen">&#x26F6;</button>
+        </section>
+
+        <section class="plot-card model-card" aria-labelledby="modelTitle">
+          <div class="card-heading">
+            <div>
+              <h2 id="modelTitle">Network architecture</h2>
+              <p>Select a neuron to inspect its incoming parameters.</p>
+            </div>
+            <span class="trained-badge">Figure 4.18 geometry match</span>
+          </div>
+          <div id="networkDiagram" class="network-diagram"
+               aria-label="Two-input, two-hidden-layer, two-output neural network"></div>
+        </section>
+      </div>
+
+      <!-- ===== Sticky selected-neuron parameter strip ===== -->
+      <section class="parameter-panel" aria-labelledby="selectedName">
+        <div class="selected-heading">
+          <div>
+            <h2 id="selectedName">Hidden layer 1 &middot; neuron 1</h2>
+            <p id="selectedFormula">h<sub>1</sub><sup>(1)</sup> = ReLU(w<sub>1</sub>x<sub>1</sub> + w<sub>2</sub>x<sub>2</sub> + b)</p>
+          </div>
+          <div class="parameter-actions">
+            <span id="updateStatus" aria-live="polite">Editing the Figure 4.18 geometry match.</span>
+            <button type="button" class="small-btn" id="resetSelected">Reset neuron</button>
+            <button type="button" class="reset-btn" id="resetAll">Reset model</button>
+          </div>
+        </div>
+        <div class="parameter-grid">
+          <div class="parameter-row">
+            <label for="param0" id="param0Label">x<sub>1</sub> weight</label>
+            <input type="range" id="param0" min="-6" max="6" step="0.01">
+            <input type="number" id="param0Num" min="-6" max="6" step="0.01" aria-label="Enter first weight directly">
+            <span class="trained-ref" id="param0Trained"></span>
+          </div>
+          <div class="parameter-row">
+            <label for="param1" id="param1Label">x<sub>2</sub> weight</label>
+            <input type="range" id="param1" min="-6" max="6" step="0.01">
+            <input type="number" id="param1Num" min="-6" max="6" step="0.01" aria-label="Enter second weight directly">
+            <span class="trained-ref" id="param1Trained"></span>
+          </div>
+          <div class="parameter-row">
+            <label for="param2" id="param2Label">bias</label>
+            <input type="range" id="param2" min="-6" max="6" step="0.01">
+            <input type="number" id="param2Num" min="-6" max="6" step="0.01" aria-label="Enter bias directly">
+            <span class="trained-ref" id="param2Trained"></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== Geometry controls ===== -->
+      <section class="geometry-toolbar" aria-labelledby="geometryTitle">
+        <div>
+          <h2 id="geometryTitle">Geometry through the network</h2>
+          <p>Compare each layer&rsquo;s neuron surfaces directly with its joint input-space partition.</p>
+        </div>
+        <div class="geometry-actions">
+          <button type="button" class="small-btn" id="matchViews">Match 3D cameras to selected layer</button>
+        </div>
+      </section>
+
+      <!-- ===== Rows 2 and 3: surface/region comparison per hidden layer ===== -->
+      <section class="plot-card layer-comparison-card" aria-labelledby="h1Title">
+        <div class="card-heading compact-heading">
+          <div>
+            <h2 id="h1Title">Hidden layer 1</h2>
+            <p id="h1Summary">Four maximal linear regions from two straight ReLU folds.</p>
+          </div>
+        </div>
+        <div class="layer-comparison-grid">
+          <section class="geometry-panel surface-panel" aria-labelledby="h1SurfaceTitle">
+            <div class="subplot-heading">
+              <div>
+                <h3 id="h1SurfaceTitle">Neuron surfaces</h3>
+                <p>Post-ReLU outputs over the original input plane.</p>
+              </div>
+              <div class="trace-toggles hidden-trace-toggles">
+                <label><input type="checkbox" id="h1Visible0" checked> <span class="swatch swatch-1"></span><span id="h1Visible0Text">h<sub>1</sub><sup>(1)</sup></span></label>
+                <label><input type="checkbox" id="h1Visible1" checked> <span class="swatch swatch-2"></span><span id="h1Visible1Text">h<sub>2</sub><sup>(1)</sup></span></label>
+              </div>
+            </div>
+            <div id="h1SurfacePlot" class="geometry-plot"></div>
+          </section>
+          <section class="geometry-panel region-panel" aria-labelledby="h1RegionTitle">
+            <div class="subplot-heading">
+              <div>
+                <h3 id="h1RegionTitle">Linear regions</h3>
+                <p>Top view of the joint two-neuron partition.</p>
+              </div>
+            </div>
+            <div class="region-line-key" aria-label="Layer 1 region line key">
+              <span><i class="region-line line-1"></i>neuron 1 hinge</span>
+              <span><i class="region-line line-2"></i>neuron 2 hinge</span>
+            </div>
+            <div id="h1RegionPlot" class="geometry-plot"></div>
+          </section>
+        </div>
+        <button type="button" class="fs-btn" aria-label="Show hidden layer 1 comparison fullscreen">&#x26F6;</button>
+      </section>
+
+      <section class="plot-card layer-comparison-card" aria-labelledby="h2Title">
+        <div class="card-heading compact-heading">
+          <div>
+            <h2 id="h2Title">Hidden layer 2</h2>
+            <p id="h2Summary">Ten maximal linear regions after composing both hidden layers.</p>
+          </div>
+        </div>
+        <div class="layer-comparison-grid">
+          <section class="geometry-panel surface-panel" aria-labelledby="h2SurfaceTitle">
+            <div class="subplot-heading">
+              <div>
+                <h3 id="h2SurfaceTitle">Neuron surfaces</h3>
+                <p>Transformed post-ReLU outputs with piecewise-linear folds.</p>
+              </div>
+              <div class="trace-toggles hidden-trace-toggles">
+                <label><input type="checkbox" id="h2Visible0" checked> <span class="swatch swatch-1"></span><span id="h2Visible0Text">h<sub>1</sub><sup>(2)</sup></span></label>
+                <label><input type="checkbox" id="h2Visible1" checked> <span class="swatch swatch-2"></span><span id="h2Visible1Text">h<sub>2</sub><sup>(2)</sup></span></label>
+              </div>
+            </div>
+            <div id="h2SurfacePlot" class="geometry-plot"></div>
+          </section>
+          <section class="geometry-panel region-panel" aria-labelledby="h2RegionTitle">
+            <div class="subplot-heading">
+              <div>
+                <h3 id="h2RegionTitle">Linear regions</h3>
+                <p>Top view after both hidden layers are composed.</p>
+              </div>
+            </div>
+            <div class="region-line-key" aria-label="Layer 2 region line key">
+              <span><i class="region-line line-1"></i>neuron 1 hinge</span>
+              <span><i class="region-line line-2"></i>neuron 2 hinge</span>
+            </div>
+            <div id="h2RegionPlot" class="geometry-plot"></div>
+          </section>
+        </div>
+        <button type="button" class="fs-btn" aria-label="Show hidden layer 2 comparison fullscreen">&#x26F6;</button>
+      </section>
+
+      <!-- ===== Row 4: output surfaces ===== -->
+      <section class="plot-card geometry-card output-card" aria-labelledby="outputTitle">
+        <div class="card-heading compact-heading">
+          <div>
+            <h2 id="outputTitle">Output score surfaces</h2>
+            <p>The magenta intersection projects to the decision boundary above.</p>
+          </div>
+          <div class="trace-toggles">
+            <label><input type="checkbox" id="outVisible0" checked> <span class="swatch swatch-nl"></span>Netherlands</label>
+            <label><input type="checkbox" id="outVisible1" checked> <span class="swatch swatch-be"></span>Belgium</label>
+          </div>
+        </div>
+        <div id="outputPlot" class="output-plot"></div>
+        <button type="button" class="fs-btn" aria-label="Show output score surfaces fullscreen">&#x26F6;</button>
+      </section>
+
+      <details class="about">
+        <summary>About the math</summary>
+
+        <h3>Where this comes from</h3>
+        <p>This app follows chapter 4, <em>Deep Learning: The Geometry of
+        Depth</em>, of <a href="https://www.welchlabs.com/store/illustrated-guide-to-ai"
+        target="_blank" rel="noopener noreferrer"><em>The Illustrated Guide
+        to AI</em></a> by Welch Labs. The map and mask-generation rules come
+        from the chapter&rsquo;s public supporting code. The hidden-layer reference
+        initialization reconstructs the fold geometry in Figure 4.18: four
+        maximal regions in panel K and ten in panel L. Because the book does not
+        publish the exact weights, these parameters are geometry-matched
+        estimates rather than the original checkpoint. The linear output-layer
+        parameters were derived from a class-balanced logistic fit to the same
+        public mask so the decision-boundary view remains meaningful.</p>
+
+        <h3>The network</h3>
+        <p>For an input point x = (x<sub>1</sub>, x<sub>2</sub>), each hidden
+        layer applies an affine transformation followed by ReLU:</p>
+        <p><code>h<sup>(1)</sup> = ReLU(W<sup>(1)</sup>x + b<sup>(1)</sup>)</code></p>
+        <p><code>h<sup>(2)</sup> = ReLU(W<sup>(2)</sup>h<sup>(1)</sup> + b<sup>(2)</sup>)</code></p>
+        <p>The output layer combines the final hidden activations without
+        another ReLU:</p>
+        <p><code>scores = W<sup>(3)</sup>h<sup>(2)</sup> + b<sup>(3)</sup></code></p>
+        <p>The predicted country is the larger score. The magenta boundary is
+        where the Netherlands and Belgium scores are equal.</p>
+
+        <h3>Activation surfaces, hinges, and regions</h3>
+        <p>For neuron j in hidden layer l, the surface shows the scalar activation
+        h<sub>j</sub><sup>(l)</sup>(x) over the original input coordinates. ReLU
+        sets negative pre-activations to zero, creating a flat inactive facet.
+        The colored hinge traces the boundary where the pre-activation crosses
+        zero and the active and inactive facets meet. The surface checkboxes let
+        you show either neuron or both.</p>
+        <p>A layer region is not assigned to one neuron. It is a maximal connected
+        part of the input plane where the layer&rsquo;s complete two-neuron output is
+        one affine function of x. Adjacent activation-pattern cells are therefore
+        merged whenever both neuron formulas are unchanged. Layer 1 has straight
+        hinge lines because its pre-activations are affine in x. Layer 2 takes
+        affine combinations of the first layer&rsquo;s ReLU outputs, so its surfaces
+        remain piecewise-linear and its hinges can bend where they cross
+        first-layer boundaries. Inherited boundaries still separate colored
+        regions wherever crossing them changes a layer-2 activation surface,
+        but they are not overlaid as extra lines; boundaries masked by the
+        second ReLU disappear entirely. The colored areas and the displayed
+        count are these maximal linear regions in the
+        x<sub>1</sub>&ndash;x<sub>2</sub> plane.</p>
+
+        <h3>Scores and the map</h3>
+        <p>The output layer applies no ReLU. It produces one piecewise-linear score
+        surface per country. Their equal-score intersection projects onto the
+        magenta decision boundary; the larger score determines the predicted
+        region. The geographic image underneath the predictions is the source
+        image from which the Netherlands and Belgium label masks were derived.
+        The overlay supports a visual comparison, but the app does not compute
+        a live numerical accuracy after parameter edits.</p>
+
+        <h3>Things to try</h3>
+        <ul>
+          <li>Select a first-layer neuron and move its bias. Its fold translates
+          across the input map, both second-layer surfaces change, and the final
+          boundary follows.</li>
+          <li>Flip the sign of one first-layer weight. The fold rotates while
+          the other first-layer surface remains unchanged.</li>
+          <li>Select a second-layer neuron and hide the other surface. Its
+          piecewise structure comes entirely from combining the two surfaces
+          produced by layer 1.</li>
+          <li>Raise the Belgium output bias. Its entire score surface moves up,
+          so Belgium&rsquo;s decision region grows without changing the hidden
+          folds.</li>
+          <li>Rotate the three 3D plots independently. Use <b>Match cameras</b>
+          only when you want the same perspective for direct comparison.</li>
+        </ul>
+      </details>
+
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
