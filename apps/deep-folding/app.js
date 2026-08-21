@@ -12,6 +12,7 @@ const $ = (id) => document.getElementById(id);
 const PLOT_BASE_OPTS = { responsive: true, displaylogo: false, doubleClick: "reset+autosize" };
 const PLOT_OPTS_2D = { ...PLOT_BASE_OPTS, scrollZoom: false };
 const PLOT_OPTS_3D = { ...PLOT_BASE_OPTS, scrollZoom: true };
+const PLOT_OPTS_REGIONS = { ...PLOT_BASE_OPTS, scrollZoom: false, displayModeBar: false };
 
 /* Figure 4.18 reference checkpoint.
    Architecture: 2 inputs -> 2 ReLU -> 2 ReLU -> 2 linear outputs.
@@ -614,7 +615,7 @@ function hiddenSurfaceSpec(key, evaluated, geometry) {
 
 const REGION_POLYGON_SLOTS = 16;
 
-function polygonTrace(region, index) {
+function polygonTrace(region) {
   if (!region) {
     return {
       type: "scatter",
@@ -625,12 +626,11 @@ function polygonTrace(region, index) {
       name: "",
       hoveron: "fills",
       hoverinfo: "skip",
-      hovertemplate: "",
+      hovertemplate: null,
       showlegend: false,
     };
   }
   const points = [...region.polygon, region.polygon[0]];
-  const label = region.label || `region ${index + 1}`;
   return {
     type: "scatter",
     mode: "lines",
@@ -642,8 +642,8 @@ function polygonTrace(region, index) {
     line: { color: region.color, width: 1 },
     name: "",
     hoveron: "fills",
-    hoverinfo: "all",
-    hovertemplate: `${label}<extra></extra>`,
+    hoverinfo: "skip",
+    hovertemplate: null,
     showlegend: false,
   };
 }
@@ -653,14 +653,13 @@ function layerRegions(key, geometry) {
   return source.map((region) => ({
     polygon: region.polygon,
     color: REGION_COLORS[region.linearRegion % REGION_COLORS.length],
-    label: `linear region ${region.linearRegion + 1}`,
   }));
 }
 
 function hiddenRegionSpec(key, geometry) {
   const isH1 = key === "h1";
   const regions = layerRegions(key, geometry);
-  const traces = Array.from({ length: REGION_POLYGON_SLOTS }, (_, index) => polygonTrace(regions[index], index));
+  const traces = Array.from({ length: REGION_POLYGON_SLOTS }, (_, index) => polygonTrace(regions[index]));
   const linearGeometry = isH1 ? geometry.h1LinearRegions : geometry.h2LinearRegions;
   const layerFolds = linearGeometry.boundaries.own;
   for (let neuron = 0; neuron < 2; neuron++) {
@@ -675,8 +674,16 @@ function hiddenRegionSpec(key, geometry) {
   return {
     traces,
     layout: {
-      xaxis: { title: "x₁", range: [-1, 1], constrain: "domain" },
-      yaxis: { title: "x₂", range: [-1, 1], scaleanchor: "x", scaleratio: 1, constrain: "domain" },
+      xaxis: { title: "x₁", range: [-1, 1], constrain: "domain", fixedrange: true },
+      yaxis: {
+        title: "x₂",
+        range: [-1, 1],
+        scaleanchor: "x",
+        scaleratio: 1,
+        constrain: "domain",
+        fixedrange: true,
+      },
+      dragmode: false,
       showlegend: false,
       margin: { t: 14, b: 50, l: 55, r: 20 },
       uirevision: `${key}-regions`,
@@ -819,9 +826,9 @@ function renderHidden(key, evaluated, geometry, forceReact = false) {
   }
 
   if (forceReact || !$(regionId).data) {
-    Plotly.react(regionId, regionSpec.traces, regionSpec.layout, PLOT_OPTS_2D);
+    Plotly.react(regionId, regionSpec.traces, regionSpec.layout, PLOT_OPTS_REGIONS);
   } else {
-    reactOrUpdate(regionId, regionSpec);
+    reactOrUpdate(regionId, regionSpec, false, {}, PLOT_OPTS_REGIONS);
   }
 }
 
@@ -997,21 +1004,27 @@ function renderNetworkDiagram() {
         : layer === 1
           ? `h${neuron + 1}⁽²⁾`
           : neuron === 0 ? "score NL" : "score BE";
+      const activation = layer < 2 ? "ReLU" : "linear";
       const typeClass = layer === 2 ? ` output-${neuron}` : ` neuron-${neuron}`;
+      const biasX = mobile ? x + (neuron === 0 ? -51 : 51) : x;
+      const biasY = mobile ? y + 4 : y + (neuron === 0 ? -47 : 70);
+      const operationY = y + 47;
+      if (selected) {
+        labels += `<text class="edge-label" x="${biasX}" y="${biasY}" text-anchor="middle">b = ${fmt(state.model[key].b[neuron])}</text>`;
+      }
       nodes += `<g class="diagram-node${selected ? " is-selected" : ""}${typeClass}"
           data-layer="${layer}" data-neuron="${neuron}" role="button" tabindex="0"
           aria-label="Select ${layer === 2 ? label : `hidden layer ${layer + 1} neuron ${neuron + 1}`}"
           aria-pressed="${selected}">
         <circle class="neuron-node" cx="${x}" cy="${y}" r="31"/>
-        <text class="node-title" x="${x}" y="${y - 2}" text-anchor="middle">${fmt(state.model[key].b[neuron])}</text>
-        <text class="node-detail" x="${x}" y="${y + 17}" text-anchor="middle">b${neuron + 1}</text>
-        <text class="operation-label" x="${x}" y="${y + 47}" text-anchor="middle">${label}${layer < 2 ? " · ReLU" : " · linear"}</text>
+        <text class="node-title node-activation" x="${x}" y="${y + 4}" text-anchor="middle">${activation}</text>
+        <text class="operation-label" x="${x}" y="${operationY}" text-anchor="middle">${label}</text>
         <circle class="node-hit" cx="${x}" cy="${y}" r="36"/></g>`;
     }
   }
 
   $("networkDiagram").innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img"
-      aria-label="Selectable network diagram with live biases and selected incoming weights">
+      aria-label="Selectable network diagram with the selected neuron's incoming weights and bias">
     ${mobile
       ? `<text class="stage-label" x="180" y="14" text-anchor="middle">input x</text>
          <text class="stage-label" x="180" y="174" text-anchor="middle">hidden 1 · affine + ReLU</text>
